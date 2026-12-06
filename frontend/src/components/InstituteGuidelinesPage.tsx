@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, BookOpen, ExternalLink, FileText, ShieldCheck } from 'lucide-react';
 import { INSTITUTE_GUIDELINES } from '../data/hackathonData';
 import {
+  apiUrl,
   fetchOfficialGuidelinesInfo,
   fetchSiteContent,
   GuidelinesPageContent,
@@ -61,7 +62,7 @@ export const InstituteGuidelinesPage: React.FC = () => {
 
           {guidelinesInfo.available ? (
             <a
-              href="/api/public/guidelines/download"
+              href={apiUrl('/api/public/guidelines/download')}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold transition-colors shadow-xs self-start lg:self-auto"

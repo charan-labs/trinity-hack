@@ -2,27 +2,32 @@ import { dbExecute, ensureSchema, mapRows, recordAuditLog } from './db.js';
 import { hashPassword } from './auth.js';
 
 export async function seedProtectedDeveloper(): Promise<void> {
-  const devName = process.env.DEV_NAME;
+  await ensureSchema();
+
+  const devName = process.env.DEV_NAME?.trim();
   const devEmail = process.env.DEV_EMAIL?.trim().toLowerCase();
   const devPassword = process.env.DEV_INITIAL_PASSWORD;
 
-  if (!devName || !devEmail || !devPassword) {
-    throw new Error('DEV_NAME, DEV_EMAIL, and DEV_INITIAL_PASSWORD must be set in .env');
-  }
-
-  await ensureSchema();
-
-  const existingRes = await dbExecute([
-    {
-      sql: 'SELECT id, email, role, is_protected FROM users WHERE lower(email) = ?',
-      args: [{ type: 'text', value: devEmail }],
-    },
-  ]);
+  const existingRes = devEmail
+    ? await dbExecute([
+        {
+          sql: 'SELECT id, email, role, is_protected FROM users WHERE lower(email) = ?',
+          args: [{ type: 'text', value: devEmail }],
+        },
+      ])
+    : await dbExecute([
+        `SELECT id, email, role, is_protected FROM users WHERE role = 'DEVELOPER' AND is_protected = 1 LIMIT 1`,
+      ]);
 
   const existing = mapRows(existingRes[0])[0];
   const now = new Date().toISOString();
 
   if (!existing) {
+    if (!devName || !devEmail || !devPassword) {
+      throw new Error(
+        'DEV_NAME, DEV_EMAIL, and DEV_INITIAL_PASSWORD must be set in .env when no protected DEVELOPER account exists yet.'
+      );
+    }
     const passwordHash = hashPassword(devPassword);
     await dbExecute([
       {
@@ -47,6 +52,7 @@ export async function seedProtectedDeveloper(): Promise<void> {
     console.log(`Seeded permanent DEVELOPER account: ${devName} (${devEmail})`);
   } else {
     if (existing.role !== 'DEVELOPER' || Number(existing.is_protected) !== 1) {
+      const verifiedEmail = String(existing.email);
       await dbExecute([
         {
           sql: `UPDATE users SET role = 'DEVELOPER', is_protected = 1, status = 'ACTIVE' WHERE id = ?`,
@@ -55,14 +61,14 @@ export async function seedProtectedDeveloper(): Promise<void> {
       ]);
       await recordAuditLog({
         actorId: Number(existing.id),
-        actorEmail: devEmail,
+        actorEmail: verifiedEmail,
         actorRole: 'SYSTEM',
         action: 'ENFORCE_DEVELOPER_PROTECTION',
-        target: devEmail,
+        target: verifiedEmail,
         details: 'Restored DEVELOPER role and permanent protection flag.',
       });
     }
-    console.log(`Verified permanent DEVELOPER account exists: ${devEmail}`);
+    console.log(`Verified permanent DEVELOPER account exists: ${String(existing.email)}`);
   }
 }
 

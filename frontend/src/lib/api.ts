@@ -48,6 +48,12 @@ export interface AuditLogEntry {
 }
 
 const TOKEN_STORAGE_KEY = 'trinity_hack_auth_token';
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  if (!API_BASE_URL) return path;
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 export function getAuthToken(): string | null {
   return sessionStorage.getItem(TOKEN_STORAGE_KEY);
@@ -71,7 +77,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(apiUrl(path), { ...options, headers });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error((payload as { error?: string }).error || `Request failed (${res.status})`);
@@ -452,7 +458,7 @@ export async function saveProjectSubmission(input: {
 export async function fetchSubmissionPdfBlob(teamId?: string): Promise<Blob> {
   const token = getAuthToken();
   const qs = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
-  const res = await fetch(`/api/team/submission/pdf${qs}`, {
+  const res = await fetch(apiUrl(`/api/team/submission/pdf${qs}`), {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {

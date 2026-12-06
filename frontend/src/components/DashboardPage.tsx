@@ -35,6 +35,7 @@ import { CustomSelect } from './CustomSelect';
 import { StudentDashboard } from './StudentDashboard';
 import {
   AcademicOption,
+  apiUrl,
   AuditLogEntry,
   AuthUser,
   bulkPublishProblemStatements,
@@ -2184,7 +2185,7 @@ export const DashboardPage: React.FC = () => {
 
                     <div className="flex flex-wrap items-center gap-3">
                       <a
-                        href="/api/public/idea-ppt/download"
+                        href={apiUrl('/api/public/idea-ppt/download')}
                         download={ideaPptInfo.filename || 'Official-Idea-Presentation.pptx'}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors"
                       >
@@ -2360,7 +2361,7 @@ export const DashboardPage: React.FC = () => {
 
                       <div className="flex flex-wrap items-center gap-3">
                         <a
-                          href="/api/public/guidelines/download"
+                          href={apiUrl('/api/public/guidelines/download')}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors"

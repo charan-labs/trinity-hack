@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { PPT_SLIDE_SPECS } from '../data/hackathonData';
 import {
+  apiUrl,
   fetchOfficialIdeaPptInfo,
   fetchSiteContent,
   IdeaPptPageContent,
@@ -75,7 +76,7 @@ export const IdeaPptPage: React.FC = () => {
 
           {ideaPptInfo.available ? (
             <a
-              href="/api/public/idea-ppt/download"
+              href={apiUrl('/api/public/idea-ppt/download')}
               download={ideaPptInfo.filename || 'Official-Idea-Presentation.pptx'}
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold transition-colors shadow-xs self-start lg:self-auto"
             >
