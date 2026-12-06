@@ -16,6 +16,12 @@ const ALLOWED_ADMIN_ROLES = new Set(['CO-ORDINATOR', 'SPOC', 'OPERATOR']);
 function isAdminOrDev(role: string): boolean {
   return role === 'DEVELOPER' || role === 'CO-ORDINATOR' || role === 'ADMIN';
 }
+function canViewPortalData(role: string): boolean {
+  return isAdminOrDev(role) || role === 'SPOC' || role === 'OPERATOR';
+}
+function canViewCoordinators(role: string): boolean {
+  return isAdminOrDev(role) || role === 'SPOC';
+}
 const ALLOWED_PS_CATEGORIES = new Set(['Software', 'Hardware', 'Interdisciplinary']);
 const ALLOWED_PS_STATUSES = new Set(['DRAFT', 'PUBLISHED', 'ARCHIVED']);
 const PS_SORT_COLUMNS: Record<string, string> = {
@@ -288,7 +294,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
 
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'CO-ORDINATOR' && actor.role !== 'ADMIN' && actor.role !== 'SPOC') {
+      if (!canViewPortalData(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
         return;
       }
@@ -628,7 +634,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'GET' && pathname === '/api/admin/users') {
       const actor = await authenticateRequest(req);
-      if (!actor || !isAdminOrDev(actor.role)) {
+      if (!actor || !canViewCoordinators(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden' });
         return;
       }
@@ -653,8 +659,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'POST' && pathname === '/api/admin/users') {
       const actor = await authenticateRequest(req);
-      if (!actor || actor.role !== 'DEVELOPER') {
-        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can manage administrators.' });
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
         return;
       }
 
@@ -662,7 +668,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const name = String(body.name || '').trim();
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
-      const role = String(body.role || 'CO-ORDINATOR').toUpperCase();
+      const requestedRole = String(body.role || 'CO-ORDINATOR').toUpperCase();
+      const role = actor.role === 'DEVELOPER' ? requestedRole : 'CO-ORDINATOR';
       const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
       const gender = String(body.gender || '').trim();
       const department = String(body.department || '').trim();
@@ -717,8 +724,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'PATCH' && /^\/api\/admin\/users\/\d+$/.test(pathname)) {
       const actor = await authenticateRequest(req);
-      if (!actor || actor.role !== 'DEVELOPER') {
-        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can update accounts.' });
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
         return;
       }
 
@@ -754,7 +761,12 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const name = String(body.name || '').trim();
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
-      const role = String(body.role || 'CO-ORDINATOR').toUpperCase();
+      const requestedRole = String(body.role || target.role || 'CO-ORDINATOR').toUpperCase();
+      if (actor.role !== 'DEVELOPER' && requestedRole !== String(target.role).toUpperCase()) {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can modify user roles.' });
+        return;
+      }
+      const role = actor.role === 'DEVELOPER' ? requestedRole : String(target.role).toUpperCase();
       const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
       const gender = String(body.gender || '').trim();
       const department = String(body.department || '').trim();
@@ -908,8 +920,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'DELETE' && /^\/api\/admin\/users\/\d+$/.test(pathname)) {
       const actor = await authenticateRequest(req);
-      if (!actor || actor.role !== 'DEVELOPER') {
-        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can delete accounts.' });
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
         return;
       }
 
@@ -1037,15 +1049,15 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Admin/Developer: List problem statements with search, filter, sort & pagination
+    // Admin/Developer/SPOC/Operator: List problem statements with search, filter, sort & pagination
     if (req.method === 'GET' && pathname === '/api/admin/problem-statements') {
       const actor = await authenticateRequest(req);
       if (!actor) {
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (!isAdminOrDev(actor.role)) {
-        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage problem statements.' });
+      if (!canViewPortalData(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
         return;
       }
 
@@ -1925,7 +1937,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const targetTeamId =
         actor.role === 'TEAM_LEADER'
           ? actor.teamId
-          : isAdminOrDev(actor.role) || actor.role === 'SPOC'
+          : canViewPortalData(actor.role)
           ? requestedTeamId
           : null;
 
@@ -2261,7 +2273,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const targetTeamId =
         actor.role === 'TEAM_LEADER'
           ? actor.teamId
-          : isAdminOrDev(actor.role) || actor.role === 'SPOC'
+          : canViewPortalData(actor.role)
           ? requestedTeamId
           : null;
 

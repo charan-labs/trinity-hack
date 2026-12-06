@@ -311,7 +311,11 @@ export const DashboardPage: React.FC = () => {
       const teamList = await fetchTeams();
       setTeams(teamList);
 
-      if (me.role === 'DEVELOPER' || me.role === 'CO-ORDINATOR') {
+      if (
+        me.role === 'DEVELOPER' ||
+        me.role === 'CO-ORDINATOR' ||
+        me.role === 'SPOC'
+      ) {
         const [users] = await Promise.all([
           fetchAdminUsers(),
           loadProblemStatements(),
@@ -321,6 +325,8 @@ export const DashboardPage: React.FC = () => {
           loadImplTeam(),
         ]);
         setAdminUsers(users);
+      } else if (me.role === 'OPERATOR') {
+        await loadProblemStatements();
       }
       if (me.role === 'DEVELOPER') {
         const logs = await fetchAuditLogs();
@@ -338,7 +344,13 @@ export const DashboardPage: React.FC = () => {
   }, [loadAll]);
 
   useEffect(() => {
-    if (currentUser && (currentUser.role === 'DEVELOPER' || currentUser.role === 'CO-ORDINATOR')) {
+    if (
+      currentUser &&
+      (currentUser.role === 'DEVELOPER' ||
+        currentUser.role === 'CO-ORDINATOR' ||
+        currentUser.role === 'SPOC' ||
+        currentUser.role === 'OPERATOR')
+    ) {
       void loadProblemStatements();
     }
   }, [currentUser, loadProblemStatements]);
@@ -366,7 +378,28 @@ export const DashboardPage: React.FC = () => {
   }, [teams]);
 
   const isDeveloper = currentUser?.role === 'DEVELOPER';
-  const canManageTeams = currentUser?.role === 'DEVELOPER' || currentUser?.role === 'CO-ORDINATOR';
+  const canManageTeams =
+    currentUser?.role === 'DEVELOPER' || currentUser?.role === 'CO-ORDINATOR';
+  const canViewExtendedModules = canManageTeams || currentUser?.role === 'SPOC';
+  const canViewProblems = canViewExtendedModules || currentUser?.role === 'OPERATOR';
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (activeTab === 'audit' && !isDeveloper) {
+      setActiveTab('teams');
+    } else if (
+      (activeTab === 'admins' ||
+        activeTab === 'options' ||
+        activeTab === 'pptx' ||
+        activeTab === 'spocs' ||
+        activeTab === 'team') &&
+      !canViewExtendedModules
+    ) {
+      setActiveTab('teams');
+    } else if (activeTab === 'problems' && !canViewProblems) {
+      setActiveTab('teams');
+    }
+  }, [currentUser, activeTab, isDeveloper, canViewExtendedModules, canViewProblems]);
 
   const openCreateAdminModal = () => {
     setActionMsg(null);
@@ -980,32 +1013,34 @@ export const DashboardPage: React.FC = () => {
               </span>
             </button>
 
-            {canManageTeams && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('problems')}
-                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+            {canViewProblems && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('problems')}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'problems'
+                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <FileText className={`w-4 h-4 ${activeTab === 'problems' ? 'text-[#E85D3F]' : ''}`} />
+                  Problem Statements
+                </span>
+                <span
+                  className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
                     activeTab === 'problems'
-                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                      ? 'bg-[#FCEEE9] text-[#B83B20]'
+                      : 'bg-[#EFE9DE] text-[#635B52]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <FileText className={`w-4 h-4 ${activeTab === 'problems' ? 'text-[#E85D3F]' : ''}`} />
-                    Problem Statements
-                  </span>
-                  <span
-                    className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
-                      activeTab === 'problems'
-                        ? 'bg-[#FCEEE9] text-[#B83B20]'
-                        : 'bg-[#EFE9DE] text-[#635B52]'
-                    }`}
-                  >
-                    {psStats.total}
-                  </span>
-                </button>
+                  {psStats.total}
+                </span>
+              </button>
+            )}
 
+            {canViewExtendedModules && (
+              <>
                 <button
                   type="button"
                   onClick={() => setActiveTab('options')}
@@ -1092,56 +1127,56 @@ export const DashboardPage: React.FC = () => {
               </>
             )}
 
-            {isDeveloper && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('admins')}
-                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+            {canViewExtendedModules && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('admins')}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'admins'
+                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Shield className={`w-4 h-4 ${activeTab === 'admins' ? 'text-[#E85D3F]' : ''}`} />
+                  {isDeveloper ? 'Co-ordinators & RBAC' : 'Co-ordinators'}
+                </span>
+                <span
+                  className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
                     activeTab === 'admins'
-                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                      ? 'bg-[#FCEEE9] text-[#B83B20]'
+                      : 'bg-[#EFE9DE] text-[#635B52]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Shield className={`w-4 h-4 ${activeTab === 'admins' ? 'text-[#E85D3F]' : ''}`} />
-                    Co-ordinators &amp; RBAC
-                  </span>
-                  <span
-                    className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
-                      activeTab === 'admins'
-                        ? 'bg-[#FCEEE9] text-[#B83B20]'
-                        : 'bg-[#EFE9DE] text-[#635B52]'
-                    }`}
-                  >
-                    {adminUsers.length}
-                  </span>
-                </button>
+                  {adminUsers.length}
+                </span>
+              </button>
+            )}
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('audit')}
-                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+            {isDeveloper && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('audit')}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'audit'
+                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Activity className={`w-4 h-4 ${activeTab === 'audit' ? 'text-[#E85D3F]' : ''}`} />
+                  Audit Log
+                </span>
+                <span
+                  className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
                     activeTab === 'audit'
-                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                      ? 'bg-[#FCEEE9] text-[#B83B20]'
+                      : 'bg-[#EFE9DE] text-[#635B52]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Activity className={`w-4 h-4 ${activeTab === 'audit' ? 'text-[#E85D3F]' : ''}`} />
-                    Audit Log
-                  </span>
-                  <span
-                    className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
-                      activeTab === 'audit'
-                        ? 'bg-[#FCEEE9] text-[#B83B20]'
-                        : 'bg-[#EFE9DE] text-[#635B52]'
-                    }`}
-                  >
-                    {auditLogs.length}
-                  </span>
-                </button>
-              </>
+                  {auditLogs.length}
+                </span>
+              </button>
             )}
           </nav>
         </div>
@@ -1424,7 +1459,7 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {/* TAB 2: PROBLEM STATEMENTS MANAGEMENT */}
-          {activeTab === 'problems' && canManageTeams && (
+          {activeTab === 'problems' && canViewProblems && (
             <div className="space-y-6">
               {/* Summary Strip */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1580,14 +1615,16 @@ export const DashboardPage: React.FC = () => {
                     <p className="text-sm text-[#635B52]">
                       No problem statements found for the current filters.
                     </p>
-                    <button
-                      type="button"
-                      onClick={openCreatePsModal}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Add First Problem Statement
-                    </button>
+                    {canManageTeams && (
+                      <button
+                        type="button"
+                        onClick={openCreatePsModal}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add First Problem Statement
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -1595,15 +1632,17 @@ export const DashboardPage: React.FC = () => {
                       <table className="w-full text-left border-collapse min-w-250">
                         <thead>
                           <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                            <th className="py-3.5 px-4 w-10">
-                              <input
-                                type="checkbox"
-                                checked={allVisibleSelected}
-                                onChange={handleToggleSelectAll}
-                                aria-label="Select all problem statements"
-                                className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
-                              />
-                            </th>
+                            {canManageTeams && (
+                              <th className="py-3.5 px-4 w-10">
+                                <input
+                                  type="checkbox"
+                                  checked={allVisibleSelected}
+                                  onChange={handleToggleSelectAll}
+                                  aria-label="Select all problem statements"
+                                  className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
+                                />
+                              </th>
+                            )}
                             <th className="py-3.5 px-4">PS ID</th>
                             <th className="py-3.5 px-4">Title</th>
                             <th className="py-3.5 px-4">Domain / Theme</th>
@@ -1621,15 +1660,17 @@ export const DashboardPage: React.FC = () => {
                                 selectedPsIds.includes(ps.id) ? 'bg-[#FCEEE9]/35' : ''
                               }`}
                             >
-                              <td className="py-3.5 px-4 align-top">
-                                <input
-                                  type="checkbox"
-                                  checked={selectedPsIds.includes(ps.id)}
-                                  onChange={() => handleToggleSelectOne(ps.id)}
-                                  aria-label={`Select ${ps.psId}`}
-                                  className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer mt-1"
-                                />
-                              </td>
+                              {canManageTeams && (
+                                <td className="py-3.5 px-4 align-top">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedPsIds.includes(ps.id)}
+                                    onChange={() => handleToggleSelectOne(ps.id)}
+                                    aria-label={`Select ${ps.psId}`}
+                                    className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer mt-1"
+                                  />
+                                </td>
+                              )}
                               <td className="py-3.5 px-4 align-top">
                                 <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-md inline-block whitespace-nowrap">
                                   {ps.psId}
@@ -1685,44 +1726,48 @@ export const DashboardPage: React.FC = () => {
                                   >
                                     <Eye className="w-4 h-4" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleTogglePsStatus(ps)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                                      ps.status === 'PUBLISHED'
-                                        ? 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52] hover:text-[#171412]'
-                                        : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747] hover:bg-[#DCECE5]'
-                                    }`}
-                                    title={ps.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
-                                  >
-                                    {ps.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditPsModal(ps)}
-                                    className="p-1.5 rounded-lg text-[#171412] hover:bg-[#EFE9DE] cursor-pointer"
-                                    title="Edit problem statement"
-                                  >
-                                    <Edit3 className="w-4 h-4" />
-                                  </button>
-                                  {ps.status !== 'ARCHIVED' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleTogglePsStatus(ps, 'ARCHIVED')}
-                                      className="p-1.5 rounded-lg text-[#635B52] hover:bg-[#EFE9DE] cursor-pointer"
-                                      title="Archive problem statement"
-                                    >
-                                      <Archive className="w-4 h-4" />
-                                    </button>
+                                  {canManageTeams && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleTogglePsStatus(ps)}
+                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                          ps.status === 'PUBLISHED'
+                                            ? 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52] hover:text-[#171412]'
+                                            : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747] hover:bg-[#DCECE5]'
+                                        }`}
+                                        title={ps.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                                      >
+                                        {ps.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditPsModal(ps)}
+                                        className="p-1.5 rounded-lg text-[#171412] hover:bg-[#EFE9DE] cursor-pointer"
+                                        title="Edit problem statement"
+                                      >
+                                        <Edit3 className="w-4 h-4" />
+                                      </button>
+                                      {ps.status !== 'ARCHIVED' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleTogglePsStatus(ps, 'ARCHIVED')}
+                                          className="p-1.5 rounded-lg text-[#635B52] hover:bg-[#EFE9DE] cursor-pointer"
+                                          title="Archive problem statement"
+                                        >
+                                          <Archive className="w-4 h-4" />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDeletePs(ps)}
+                                        className="p-1.5 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] cursor-pointer"
+                                        title="Delete problem statement"
+                                      >
+                                        <Trash2 className="w-4 h-4" />
+                                      </button>
+                                    </>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeletePs(ps)}
-                                    className="p-1.5 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] cursor-pointer"
-                                    title="Delete problem statement"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
                                 </div>
                               </td>
                             </tr>
@@ -1783,7 +1828,7 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {/* TAB 3: COURSES, DEPARTMENTS & TEAM ROLES MANAGEMENT */}
-          {activeTab === 'options' && canManageTeams && (
+          {activeTab === 'options' && canViewExtendedModules && (
             <div className="grid lg:grid-cols-3 gap-6 items-stretch">
               {(
                 [
@@ -1823,7 +1868,7 @@ export const DashboardPage: React.FC = () => {
                 return (
                   <div
                     key={group.kind}
-                    className="paper-card rounded-2xl overflow-hidden flex flex-col lg:h-[520px]"
+                    className="paper-card rounded-2xl overflow-hidden flex flex-col lg:h-130"
                   >
                     <div className="px-5 py-4 border-b border-[#E4DDD0] bg-[#FAF7F2]/80 flex items-center justify-between gap-3 shrink-0">
                       <div className="flex items-center gap-3 min-w-0">
@@ -1842,40 +1887,42 @@ export const DashboardPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        const val = group.newValue.trim();
-                        if (!val) return;
-                        setError(null);
-                        setActionMsg(null);
-                        try {
-                          await createRegistrationOption(group.kind, val);
-                          group.setNewValue('');
-                          setActionMsg(`Added ${group.title.toLowerCase()} option "${val}".`);
-                          await loadRegistrationOptions();
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : 'Unable to add option.');
-                        }
-                      }}
-                      className="p-4 border-b border-[#EFE9DE] bg-[#FFFDF9] flex gap-2 shrink-0"
-                    >
-                      <input
-                        type="text"
-                        required
-                        value={group.newValue}
-                        onChange={(e) => group.setNewValue(e.target.value)}
-                        placeholder={group.placeholder}
-                        className="flex-1 min-w-0 px-3.5 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F]"
-                      />
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+                    {canManageTeams && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const val = group.newValue.trim();
+                          if (!val) return;
+                          setError(null);
+                          setActionMsg(null);
+                          try {
+                            await createRegistrationOption(group.kind, val);
+                            group.setNewValue('');
+                            setActionMsg(`Added ${group.title.toLowerCase()} option "${val}".`);
+                            await loadRegistrationOptions();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Unable to add option.');
+                          }
+                        }}
+                        className="p-4 border-b border-[#EFE9DE] bg-[#FFFDF9] flex gap-2 shrink-0"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add
-                      </button>
-                    </form>
+                        <input
+                          type="text"
+                          required
+                          value={group.newValue}
+                          onChange={(e) => group.setNewValue(e.target.value)}
+                          placeholder={group.placeholder}
+                          className="flex-1 min-w-0 px-3.5 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F]"
+                        />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add
+                        </button>
+                      </form>
+                    )}
 
                     <div className="flex-1 overflow-y-auto no-scrollbar divide-y divide-[#EFE9DE]">
                       {group.items.length === 0 ? (
@@ -1948,39 +1995,41 @@ export const DashboardPage: React.FC = () => {
                                     {opt.value}
                                   </span>
                                 </div>
-                                <div className="inline-flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingOptionId(opt.id);
-                                      setEditingOptionValue(opt.value);
-                                    }}
-                                    className="p-1.5 rounded-lg text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE] cursor-pointer transition-colors"
-                                    title="Edit"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setDeleteTarget({
-                                        title: `Delete "${opt.value}"?`,
-                                        description: `This will remove "${opt.value}" from the ${group.title.toLowerCase()} list.`,
-                                        onConfirm: async () => {
-                                          setError(null);
-                                          setActionMsg(null);
-                                          await deleteRegistrationOption(opt.id);
-                                          setActionMsg(`Deleted "${opt.value}".`);
-                                          await loadRegistrationOptions();
-                                        },
-                                      })
-                                    }
-                                    className="p-1.5 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] cursor-pointer transition-colors"
-                                    title="Delete"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
+                                {canManageTeams && (
+                                  <div className="inline-flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingOptionId(opt.id);
+                                        setEditingOptionValue(opt.value);
+                                      }}
+                                      className="p-1.5 rounded-lg text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE] cursor-pointer transition-colors"
+                                      title="Edit"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          title: `Delete "${opt.value}"?`,
+                                          description: `This will remove "${opt.value}" from the ${group.title.toLowerCase()} list.`,
+                                          onConfirm: async () => {
+                                            setError(null);
+                                            setActionMsg(null);
+                                            await deleteRegistrationOption(opt.id);
+                                            setActionMsg(`Deleted "${opt.value}".`);
+                                            await loadRegistrationOptions();
+                                          },
+                                        })
+                                      }
+                                      className="p-1.5 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] cursor-pointer transition-colors"
+                                      title="Delete"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
                               </>
                             )}
                           </div>
@@ -1994,10 +2043,11 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {/* TAB: OFFICIAL IDEA PPT & GUIDELINES */}
-          {activeTab === 'pptx' && canManageTeams && (
+          {activeTab === 'pptx' && canViewExtendedModules && (
             <div className="space-y-6">
               <div className="grid lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+              {canManageTeams && (
+                <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
                 <div className="flex items-start gap-3 pb-4 border-b border-[#EFE9DE]">
                   <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
                     <Download className="w-4 h-4 text-[#E85D3F]" />
@@ -2073,8 +2123,9 @@ export const DashboardPage: React.FC = () => {
                   />
                 </label>
               </div>
+              )}
 
-              <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+              <div className={`${canManageTeams ? 'lg:col-span-6' : 'lg:col-span-12'} paper-card rounded-2xl p-6 space-y-5`}>
                 <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#EFE9DE]">
                   <div>
                     <h2 className="font-display font-bold text-base text-[#171412]">
@@ -2140,26 +2191,28 @@ export const DashboardPage: React.FC = () => {
                         <Download className="w-3.5 h-3.5" />
                         Download Template
                       </a>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteTarget({
-                            title: 'Remove Official Idea PPT?',
-                            description: `This will remove "${ideaPptInfo.filename}" from the landing page.`,
-                            onConfirm: async () => {
-                              setError(null);
-                              setActionMsg(null);
-                              await deleteOfficialIdeaPpt();
-                              setActionMsg('Removed official Idea PPT template.');
-                              await loadIdeaPptInfo();
-                            },
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] hover:bg-[#F9E0D8] text-xs font-semibold cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Delete
-                      </button>
+                      {canManageTeams && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'Remove Official Idea PPT?',
+                              description: `This will remove "${ideaPptInfo.filename}" from the landing page.`,
+                              onConfirm: async () => {
+                                setError(null);
+                                setActionMsg(null);
+                                await deleteOfficialIdeaPpt();
+                                setActionMsg('Removed official Idea PPT template.');
+                                await loadIdeaPptInfo();
+                              },
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] hover:bg-[#F9E0D8] text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2168,7 +2221,8 @@ export const DashboardPage: React.FC = () => {
 
               {/* Official Guidelines (.PDF) */}
               <div className="grid lg:grid-cols-12 gap-6 items-start">
-                <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+                {canManageTeams && (
+                  <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
                   <div className="flex items-start gap-3 pb-4 border-b border-[#EFE9DE]">
                     <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
                       <FileText className="w-4 h-4 text-[#E85D3F]" />
@@ -2246,8 +2300,9 @@ export const DashboardPage: React.FC = () => {
                     />
                   </label>
                 </div>
+                )}
 
-                <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+                <div className={`${canManageTeams ? 'lg:col-span-6' : 'lg:col-span-12'} paper-card rounded-2xl p-6 space-y-5`}>
                   <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#EFE9DE]">
                     <div>
                       <h2 className="font-display font-bold text-base text-[#171412]">
@@ -2313,26 +2368,28 @@ export const DashboardPage: React.FC = () => {
                           <Eye className="w-3.5 h-3.5" />
                           Open Guidelines PDF
                         </a>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDeleteTarget({
-                              title: 'Remove Official Guidelines?',
-                              description: `This will remove "${guidelinesInfo.filename}" from the landing page.`,
-                              onConfirm: async () => {
-                                setError(null);
-                                setActionMsg(null);
-                                await deleteOfficialGuidelines();
-                                setActionMsg('Removed official Guidelines PDF.');
-                                await loadIdeaPptInfo();
-                              },
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] hover:bg-[#F9E0D8] text-xs font-semibold cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete
-                        </button>
+                        {canManageTeams && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDeleteTarget({
+                                title: 'Remove Official Guidelines?',
+                                description: `This will remove "${guidelinesInfo.filename}" from the landing page.`,
+                                onConfirm: async () => {
+                                  setError(null);
+                                  setActionMsg(null);
+                                  await deleteOfficialGuidelines();
+                                  setActionMsg('Removed official Guidelines PDF.');
+                                  await loadIdeaPptInfo();
+                                },
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] hover:bg-[#F9E0D8] text-xs font-semibold cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -2342,7 +2399,7 @@ export const DashboardPage: React.FC = () => {
           )}
 
           {/* TAB: INSTITUTE SPOCS & NODAL COORDINATORS */}
-          {activeTab === 'spocs' && canManageTeams && (() => {
+          {activeTab === 'spocs' && canViewExtendedModules && (() => {
             const q = spocSearch.trim().toLowerCase();
             const filteredSpocs = spocList.filter(
               (s) =>
@@ -2379,23 +2436,27 @@ export const DashboardPage: React.FC = () => {
                         className="w-full pl-8 pr-3 py-1.5 text-xs rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleResetSpocs}
-                      disabled={savingSpoc}
-                      title="Restore default 4 SPOCs"
-                      className="px-3 py-1.5 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#D4CBB8] text-xs font-semibold text-[#635B52] hover:text-[#171412] cursor-pointer shrink-0"
-                    >
-                      Reset Defaults
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openCreateSpocModal}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Add SPOC / Coordinator
-                    </button>
+                    {canManageTeams && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleResetSpocs}
+                          disabled={savingSpoc}
+                          title="Restore default 4 SPOCs"
+                          className="px-3 py-1.5 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#D4CBB8] text-xs font-semibold text-[#635B52] hover:text-[#171412] cursor-pointer shrink-0"
+                        >
+                          Reset Defaults
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openCreateSpocModal}
+                          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add SPOC / Coordinator
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -2416,7 +2477,7 @@ export const DashboardPage: React.FC = () => {
                             <th className="py-3.5 px-4">Department / Cell</th>
                             <th className="py-3.5 px-4">Email</th>
                             <th className="py-3.5 px-4">Phone</th>
-                            <th className="py-3.5 px-4 text-right">Actions</th>
+                            {canManageTeams && <th className="py-3.5 px-4 text-right">Actions</th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#EFE9DE] text-xs">
@@ -2463,45 +2524,47 @@ export const DashboardPage: React.FC = () => {
                               <td className="py-3.5 px-4 font-mono-code text-[#171412] whitespace-nowrap">
                                 {spoc.phone}
                               </td>
-                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleEditSpoc(spoc)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setDeleteTarget({
-                                        title: `Delete "${spoc.name}"?`,
-                                        description:
-                                          'This will remove this SPOC / Nodal Coordinator from the landing page directory.',
-                                        onConfirm: async () => {
-                                          const nextList = spocList.filter(
-                                            (item) => item.id !== spoc.id
-                                          );
-                                          await saveSiteContent('SPOC_DIRECTORY', nextList);
-                                          setSpocList(nextList);
-                                          if (editingSpocId === spoc.id) {
-                                            setEditingSpocId(null);
-                                            setSpocForm(EMPTY_SPOC_FORM);
-                                            setSpocModalOpen(false);
-                                          }
-                                          setActionMsg(`Removed "${spoc.name}" from Institute SPOCs.`);
-                                        },
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    Delete
-                                  </button>
-                                </div>
-                              </td>
+                              {canManageTeams && (
+                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEditSpoc(spoc)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          title: `Delete "${spoc.name}"?`,
+                                          description:
+                                            'This will remove this SPOC / Nodal Coordinator from the landing page directory.',
+                                          onConfirm: async () => {
+                                            const nextList = spocList.filter(
+                                              (item) => item.id !== spoc.id
+                                            );
+                                            await saveSiteContent('SPOC_DIRECTORY', nextList);
+                                            setSpocList(nextList);
+                                            if (editingSpocId === spoc.id) {
+                                              setEditingSpocId(null);
+                                              setSpocForm(EMPTY_SPOC_FORM);
+                                              setSpocModalOpen(false);
+                                            }
+                                            setActionMsg(`Removed "${spoc.name}" from Institute SPOCs.`);
+                                          },
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              )}
                             </tr>
                           ))}
                         </tbody>
@@ -2514,7 +2577,7 @@ export const DashboardPage: React.FC = () => {
           })()}
 
           {/* TAB: IMPLEMENTATION TEAM */}
-          {activeTab === 'team' && canManageTeams && (() => {
+          {activeTab === 'team' && canViewExtendedModules && (() => {
             const q = implTeamSearch.trim().toLowerCase();
             const filteredTeam = implTeamList.filter(
               (m) =>
@@ -2551,14 +2614,16 @@ export const DashboardPage: React.FC = () => {
                         className="w-full pl-8 pr-3 py-1.5 text-xs rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
                       />
                     </div>
-                    <button
-                      type="button"
-                      onClick={openCreateImplTeamModal}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Add Member
-                    </button>
+                    {canManageTeams && (
+                      <button
+                        type="button"
+                        onClick={openCreateImplTeamModal}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Member
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2578,7 +2643,7 @@ export const DashboardPage: React.FC = () => {
                             <th className="py-3.5 px-4">Role &amp; Category</th>
                             <th className="py-3.5 px-4">Designation / Dept</th>
                             <th className="py-3.5 px-4">Responsibilities</th>
-                            <th className="py-3.5 px-4 text-right">Actions</th>
+                            {canManageTeams && <th className="py-3.5 px-4 text-right">Actions</th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#EFE9DE] text-xs">
@@ -2619,47 +2684,49 @@ export const DashboardPage: React.FC = () => {
                                   {member.responsibilities || '—'}
                                 </p>
                               </td>
-                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleEditImplTeam(member)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setDeleteTarget({
-                                        title: `Delete "${member.name}"?`,
-                                        description:
-                                          'This will remove this member from the Implementation Team on the landing page.',
-                                        onConfirm: async () => {
-                                          const nextList = implTeamList.filter(
-                                            (item) => item.id !== member.id
-                                          );
-                                          await saveSiteContent('IMPLEMENTATION_TEAM', nextList);
-                                          setImplTeamList(nextList);
-                                          if (editingImplTeamId === member.id) {
-                                            setEditingImplTeamId(null);
-                                            setImplTeamForm(EMPTY_TEAM_FORM);
-                                            setImplTeamModalOpen(false);
-                                          }
-                                          setActionMsg(
-                                            `Removed "${member.name}" from Implementation Team.`
-                                          );
-                                        },
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    Delete
-                                  </button>
-                                </div>
-                              </td>
+                              {canManageTeams && (
+                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEditImplTeam(member)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          title: `Delete "${member.name}"?`,
+                                          description:
+                                            'This will remove this member from the Implementation Team on the landing page.',
+                                          onConfirm: async () => {
+                                            const nextList = implTeamList.filter(
+                                              (item) => item.id !== member.id
+                                            );
+                                            await saveSiteContent('IMPLEMENTATION_TEAM', nextList);
+                                            setImplTeamList(nextList);
+                                            if (editingImplTeamId === member.id) {
+                                              setEditingImplTeamId(null);
+                                              setImplTeamForm(EMPTY_TEAM_FORM);
+                                              setImplTeamModalOpen(false);
+                                            }
+                                            setActionMsg(
+                                              `Removed "${member.name}" from Implementation Team.`
+                                            );
+                                          },
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              )}
                             </tr>
                           ))}
                         </tbody>
@@ -2672,7 +2739,7 @@ export const DashboardPage: React.FC = () => {
           })()}
 
           {/* TAB 2: DEVELOPER RBAC & ADMIN MANAGEMENT */}
-          {activeTab === 'admins' && isDeveloper && (() => {
+          {activeTab === 'admins' && canViewExtendedModules && (() => {
             const q = adminSearch.trim().toLowerCase();
             const filteredAdmins = adminUsers.filter(
               (u) =>
@@ -2754,14 +2821,16 @@ export const DashboardPage: React.FC = () => {
                           className="w-full pl-8 pr-3 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-xs text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F]"
                         />
                       </div>
-                      <button
-                        type="button"
-                        onClick={openCreateAdminModal}
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        Add Account
-                      </button>
+                      {canManageTeams && (
+                        <button
+                          type="button"
+                          onClick={openCreateAdminModal}
+                          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          Add Account
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -2773,7 +2842,7 @@ export const DashboardPage: React.FC = () => {
                           <th className="py-3 px-4">Contact &amp; Details</th>
                           <th className="py-3 px-4">Role</th>
                           <th className="py-3 px-4">Protection</th>
-                          <th className="py-3 px-5 text-right">Actions</th>
+                          {canManageTeams && <th className="py-3 px-5 text-right">Actions</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EFE9DE] text-sm">
@@ -2825,9 +2894,15 @@ export const DashboardPage: React.FC = () => {
                                   </div>
                                 </td>
                                 <td className="py-3.5 px-4">
-                                  {u.isProtected ? (
-                                    <span className="inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#171412] text-[#FFFDF9]">
-                                      <Shield className="w-3 h-3 text-[#E85D3F]" />
+                                  {u.isProtected || !isDeveloper ? (
+                                    <span
+                                      className={`inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-lg ${
+                                        u.isProtected
+                                          ? 'bg-[#171412] text-[#FFFDF9]'
+                                          : 'bg-[#F4EFE6] border border-[#E4DDD0] text-[#171412]'
+                                      }`}
+                                    >
+                                      {u.isProtected && <Shield className="w-3 h-3 text-[#E85D3F]" />}
                                       {u.role}
                                     </span>
                                   ) : (
@@ -2863,42 +2938,44 @@ export const DashboardPage: React.FC = () => {
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                                  {u.isProtected ? (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#8C8275]">
-                                      <Lock className="w-3 h-3" />
-                                      Locked
-                                    </span>
-                                  ) : (
-                                    <div className="inline-flex items-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleEditAdmin(u)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
-                                        Edit
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setDeleteTarget({
-                                            title: `Delete "${u.name}"?`,
-                                            description:
-                                              'This will permanently revoke portal access for this account.',
-                                            onConfirm: async () => {
-                                              await handleDeleteUser(u.id);
-                                            },
-                                          })
-                                        }
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                        Delete
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
+                                {canManageTeams && (
+                                  <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                                    {u.isProtected ? (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#8C8275]">
+                                        <Lock className="w-3 h-3" />
+                                        Locked
+                                      </span>
+                                    ) : (
+                                      <div className="inline-flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleEditAdmin(u)}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
+                                        >
+                                          <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                          Edit
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDeleteTarget({
+                                              title: `Delete "${u.name}"?`,
+                                              description:
+                                                'This will permanently revoke portal access for this account.',
+                                              onConfirm: async () => {
+                                                await handleDeleteUser(u.id);
+                                              },
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                          Delete
+                                        </button>
+                                      </div>
+                                    )}
+                                  </td>
+                                )}
                               </tr>
                             );
                           })
@@ -3120,22 +3197,31 @@ export const DashboardPage: React.FC = () => {
                   <label className="block font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#635B52]">
                     Role Assignment
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F4EFE6] border border-[#E4DDD0]">
-                    {(['CO-ORDINATOR', 'SPOC', 'OPERATOR'] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setNewAdmin((s) => ({ ...s, role: r }))}
-                        className={`py-2 rounded-lg font-mono-code text-[10px] font-bold transition-colors cursor-pointer ${
-                          newAdmin.role === r
-                            ? 'bg-[#171412] text-[#FFFDF9] shadow-xs'
-                            : 'text-[#635B52] hover:text-[#171412]'
-                        }`}
-                      >
-                        {r}
-                      </button>
-                    ))}
-                  </div>
+                  {isDeveloper ? (
+                    <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F4EFE6] border border-[#E4DDD0]">
+                      {(['CO-ORDINATOR', 'SPOC', 'OPERATOR'] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setNewAdmin((s) => ({ ...s, role: r }))}
+                          className={`py-2 rounded-lg font-mono-code text-[10px] font-bold transition-colors cursor-pointer ${
+                            newAdmin.role === r
+                              ? 'bg-[#171412] text-[#FFFDF9] shadow-xs'
+                              : 'text-[#635B52] hover:text-[#171412]'
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-3.5 py-2 rounded-xl bg-[#F4EFE6] border border-[#E4DDD0] font-mono-code text-xs font-bold text-[#171412] flex items-center justify-between">
+                      <span>{newAdmin.role}</span>
+                      <span className="text-[10px] font-normal text-[#8C8275]">
+                        RBAC role changes restricted to DEVELOPER
+                      </span>
+                    </div>
+                  )}
                   <p className="text-[11px] text-[#635B52]">
                     {
                       {
