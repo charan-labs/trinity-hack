@@ -1,0 +1,395 @@
+export interface TursoArg {
+  type: 'text' | 'integer' | 'null';
+  value?: string;
+}
+
+export interface TursoStatement {
+  sql: string;
+  args?: TursoArg[];
+}
+
+interface TursoCell {
+  type: string;
+  value?: string | number | null;
+}
+
+export interface TursoResultItem {
+  type: 'ok' | 'error';
+  error?: { message: string };
+  response?: {
+    type: string;
+    result?: {
+      cols: Array<{ name: string }>;
+      rows: TursoCell[][];
+    };
+  };
+}
+
+interface TursoPipelineResponse {
+  results?: TursoResultItem[];
+}
+
+export type DbRow = Record<string, string | number | null>;
+
+function getPipelineEndpoint(): string {
+  const url = process.env.TURSO_URL || '';
+  if (!url) {
+    throw new Error('TURSO_URL must be configured in environment variables.');
+  }
+  return `${url.replace(/^libsql:\/\//, 'https://').replace(/\/$/, '')}/v2/pipeline`;
+}
+
+function getTursoToken(): string {
+  const token = process.env.TURSO_TOKEN || '';
+  if (!token) {
+    throw new Error('TURSO_TOKEN must be configured in environment variables.');
+  }
+  return token;
+}
+
+export async function dbExecute(statements: Array<string | TursoStatement>): Promise<TursoResultItem[]> {
+  const endpoint = getPipelineEndpoint();
+  const token = getTursoToken();
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      requests: [
+        ...statements.map((stmt) => ({
+          type: 'execute',
+          stmt: typeof stmt === 'string' ? { sql: stmt } : stmt,
+        })),
+        { type: 'close' },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Turso HTTP ${res.status}: ${text}`);
+  }
+
+  const data = (await res.json()) as TursoPipelineResponse;
+  const errResult = data.results?.find((r) => r.type === 'error');
+  if (errResult?.error?.message) {
+    throw new Error(errResult.error.message);
+  }
+  return data.results ?? [];
+}
+
+export async function ensureSchema(): Promise<void> {
+  await dbExecute([
+    `CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'USER',
+      is_protected INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_id INTEGER,
+      actor_email TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target TEXT,
+      details TEXT,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS registered_teams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      team_id TEXT UNIQUE NOT NULL,
+      team_name TEXT NOT NULL,
+      full_name TEXT NOT NULL,
+      gmail TEXT NOT NULL,
+      gender TEXT NOT NULL,
+      mobile_number TEXT NOT NULL,
+      password_hash TEXT NOT NULL DEFAULT '',
+      registration_type TEXT NOT NULL DEFAULT 'Student',
+      college_name TEXT NOT NULL DEFAULT '',
+      course_type TEXT NOT NULL DEFAULT '',
+      department_code TEXT NOT NULL DEFAULT '',
+      role_designation TEXT NOT NULL DEFAULT '',
+      organization_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS team_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      team_id TEXT NOT NULL,
+      full_name TEXT NOT NULL,
+      roll_number TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      department TEXT NOT NULL DEFAULT '',
+      role_in_team TEXT NOT NULL DEFAULT 'Member',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS project_submissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      team_id TEXT UNIQUE NOT NULL,
+      ps_id TEXT NOT NULL,
+      ps_title TEXT NOT NULL DEFAULT '',
+      proposed_solution TEXT NOT NULL,
+      pdf_filename TEXT NOT NULL DEFAULT '',
+      pdf_data TEXT NOT NULL DEFAULT '',
+      pdf_size INTEGER NOT NULL DEFAULT 0,
+      submitted_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS problem_statements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ps_id TEXT UNIQUE NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      domain TEXT NOT NULL,
+      organization TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL,
+      eligibility TEXT NOT NULL DEFAULT '',
+      attachment_url TEXT NOT NULL DEFAULT '',
+      attachment_name TEXT NOT NULL DEFAULT '',
+      release_year INTEGER NOT NULL DEFAULT 2026,
+      status TEXT NOT NULL DEFAULT 'DRAFT',
+      created_by INTEGER,
+      published_by INTEGER,
+      published_by_email TEXT NOT NULL DEFAULT '',
+      published_at TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS problem_statement_sequences (
+      name TEXT PRIMARY KEY,
+      last_seq INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE TABLE IF NOT EXISTS academic_options (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      value TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(kind, value)
+    )`,
+    `CREATE TRIGGER IF NOT EXISTS prevent_ps_id_update
+     BEFORE UPDATE OF ps_id ON problem_statements
+     FOR EACH ROW
+     WHEN NEW.ps_id != OLD.ps_id
+     BEGIN
+       SELECT RAISE(ABORT, 'Problem Statement ID is permanent and immutable.');
+     END`,
+    {
+      sql: `INSERT OR IGNORE INTO problem_statement_sequences (name, last_seq) VALUES (?, 0)`,
+      args: [{ type: 'text', value: getPsIdPrefix() }],
+    },
+    {
+      sql: `INSERT OR IGNORE INTO problem_statement_sequences (name, last_seq) VALUES ('TEAM_ID', 0)`,
+    },
+    {
+      sql: `UPDATE problem_statement_sequences
+            SET last_seq = MAX(
+              last_seq,
+              COALESCE(
+                (SELECT MAX(CAST(SUBSTR(team_id, 9) AS INTEGER))
+                 FROM registered_teams
+                 WHERE team_id LIKE 'TCEK-TH-%'),
+                0
+              )
+            )
+            WHERE name = 'TEAM_ID'`,
+    },
+    {
+      sql: `UPDATE problem_statement_sequences
+            SET last_seq = MAX(
+              last_seq,
+              COALESCE(
+                (SELECT MAX(CAST(SUBSTR(ps_id, ?) AS INTEGER))
+                 FROM problem_statements
+                 WHERE ps_id LIKE ?),
+                0
+              )
+            )
+            WHERE name = ?`,
+      args: [
+        { type: 'integer', value: String(getPsIdPrefix().length + 1) },
+        { type: 'text', value: `${getPsIdPrefix()}%` },
+        { type: 'text', value: getPsIdPrefix() },
+      ],
+    },
+  ]);
+
+  const teamAlterColumns = [
+    `ALTER TABLE registered_teams ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN registration_type TEXT NOT NULL DEFAULT 'Student'`,
+    `ALTER TABLE registered_teams ADD COLUMN college_name TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN course_type TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN department_code TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN role_designation TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN organization_name TEXT NOT NULL DEFAULT ''`,
+  ];
+  for (const sql of teamAlterColumns) {
+    try {
+      await dbExecute([sql]);
+    } catch {
+      // Column already exists
+    }
+  }
+
+  const psAlterColumns = [
+    `ALTER TABLE problem_statements ADD COLUMN release_year INTEGER NOT NULL DEFAULT 2026`,
+    `ALTER TABLE problem_statements ADD COLUMN published_by INTEGER`,
+    `ALTER TABLE problem_statements ADD COLUMN published_by_email TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE problem_statements ADD COLUMN published_at TEXT NOT NULL DEFAULT ''`,
+  ];
+  for (const sql of psAlterColumns) {
+    try {
+      await dbExecute([sql]);
+    } catch {
+      // Column already exists
+    }
+  }
+
+  const optCountRes = await dbExecute([`SELECT COUNT(*) AS cnt FROM academic_options`]);
+  const optCount = Number(mapRows(optCountRes[0])[0]?.cnt ?? 0);
+  if (optCount === 0) {
+    const now = new Date().toISOString();
+    const defaultCourses = ['B.Tech', 'Diploma', 'M.Tech', 'MBA'];
+    const defaultDepts = ['CSE', 'AIML', 'MECH', 'CS', 'ECE', 'EEE', 'IT', 'CIVIL', 'AIDS', 'CSD', 'Other'];
+    await dbExecute([
+      ...defaultCourses.map((value) => ({
+        sql: `INSERT OR IGNORE INTO academic_options (kind, value, created_at) VALUES ('COURSE', ?, ?)`,
+        args: [
+          { type: 'text' as const, value },
+          { type: 'text' as const, value: now },
+        ],
+      })),
+      ...defaultDepts.map((value) => ({
+        sql: `INSERT OR IGNORE INTO academic_options (kind, value, created_at) VALUES ('DEPARTMENT', ?, ?)`,
+        args: [
+          { type: 'text' as const, value },
+          { type: 'text' as const, value: now },
+        ],
+      })),
+    ]);
+  }
+
+  const roleCountRes = await dbExecute([
+    `SELECT COUNT(*) AS cnt FROM academic_options WHERE kind = 'TEAM_ROLE'`,
+  ]);
+  const roleCount = Number(mapRows(roleCountRes[0])[0]?.cnt ?? 0);
+  if (roleCount === 0) {
+    const now = new Date().toISOString();
+    const defaultRoles = ['Member', 'Developer', 'UI/UX Designer', 'Hardware Engineer', 'Presenter'];
+    await dbExecute(
+      defaultRoles.map((value) => ({
+        sql: `INSERT OR IGNORE INTO academic_options (kind, value, created_at) VALUES ('TEAM_ROLE', ?, ?)`,
+        args: [
+          { type: 'text' as const, value },
+          { type: 'text' as const, value: now },
+        ],
+      }))
+    );
+  }
+}
+
+export function getPsIdPrefix(yearInput?: number): string {
+  const year = yearInput ?? (Number(process.env.HACKATHON_YEAR) || 2026);
+  const shortYear = String(year % 100).padStart(2, '0');
+  return `TH2K${shortYear}-PS-`;
+}
+
+export function formatProblemStatementId(seq: number, yearInput?: number): string {
+  return `${getPsIdPrefix(yearInput)}${String(seq).padStart(3, '0')}`;
+}
+
+export async function peekNextProblemStatementId(): Promise<string> {
+  const prefix = getPsIdPrefix();
+  const res = await dbExecute([
+    {
+      sql: `SELECT last_seq FROM problem_statement_sequences WHERE name = ?`,
+      args: [{ type: 'text', value: prefix }],
+    },
+  ]);
+  const rows = mapRows(res[0]);
+  const lastSeq = Number(rows[0]?.last_seq ?? 0);
+  return formatProblemStatementId(lastSeq + 1);
+}
+
+export async function allocateNextProblemStatementId(): Promise<string> {
+  const prefix = getPsIdPrefix();
+  const res = await dbExecute([
+    {
+      sql: `UPDATE problem_statement_sequences
+            SET last_seq = last_seq + 1
+            WHERE name = ?
+            RETURNING last_seq`,
+      args: [{ type: 'text', value: prefix }],
+    },
+  ]);
+  const rows = mapRows(res[0]);
+  const seq = Number(rows[0]?.last_seq ?? 1);
+  return formatProblemStatementId(seq);
+}
+
+export async function allocateNextTeamId(): Promise<string> {
+  const res = await dbExecute([
+    `UPDATE problem_statement_sequences
+     SET last_seq = last_seq + 1
+     WHERE name = 'TEAM_ID'
+     RETURNING last_seq`,
+  ]);
+  const rows = mapRows(res[0]);
+  const seq = Number(rows[0]?.last_seq ?? 1);
+  return `TCEK-TH-${String(seq).padStart(4, '0')}`;
+}
+
+export interface AuditLogInput {
+  actorId?: number | null;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  target?: string;
+  details?: string;
+}
+
+export async function recordAuditLog({
+  actorId = null,
+  actorEmail,
+  actorRole,
+  action,
+  target = '',
+  details = '',
+}: AuditLogInput): Promise<void> {
+  const now = new Date().toISOString();
+  await dbExecute([
+    {
+      sql: `INSERT INTO audit_logs (actor_id, actor_email, actor_role, action, target, details, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        actorId === null ? { type: 'null' } : { type: 'integer', value: String(actorId) },
+        { type: 'text', value: actorEmail },
+        { type: 'text', value: actorRole },
+        { type: 'text', value: action },
+        { type: 'text', value: target },
+        { type: 'text', value: details },
+        { type: 'text', value: now },
+      ],
+    },
+  ]);
+}
+
+export function mapRows(resultObj?: TursoResultItem): DbRow[] {
+  const cols = resultObj?.response?.result?.cols?.map((c) => c.name) ?? [];
+  const rows = resultObj?.response?.result?.rows ?? [];
+  return rows.map((row) => {
+    const record: DbRow = {};
+    cols.forEach((col, i) => {
+      const cell = row[i];
+      record[col] = cell?.type === 'null' ? null : (cell?.value ?? null);
+    });
+    return record;
+  });
+}

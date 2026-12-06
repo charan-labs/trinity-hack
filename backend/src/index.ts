@@ -1,0 +1,2107 @@
+import http, { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  allocateNextProblemStatementId,
+  allocateNextTeamId,
+  dbExecute,
+  ensureSchema,
+  mapRows,
+  peekNextProblemStatementId,
+  recordAuditLog,
+} from './db.js';
+import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth.js';
+import { seedProtectedDeveloper } from './seed.js';
+
+const PORT = Number(process.env.PORT || 4000);
+const ALLOWED_ADMIN_ROLES = new Set(['ADMIN', 'SPOC', 'USER']);
+const ALLOWED_PS_CATEGORIES = new Set(['Software', 'Hardware', 'Interdisciplinary']);
+const ALLOWED_PS_STATUSES = new Set(['DRAFT', 'PUBLISHED', 'ARCHIVED']);
+const PS_SORT_COLUMNS: Record<string, string> = {
+  psId: 'ps_id',
+  title: 'title',
+  domain: 'domain',
+  organization: 'organization',
+  category: 'category',
+  status: 'status',
+  createdAt: 'created_at',
+  updatedAt: 'updated_at',
+};
+
+interface ProblemStatementPayload {
+  title: string;
+  description: string;
+  domain: string;
+  organization: string;
+  category: string;
+  eligibility: string;
+  attachmentUrl: string;
+  attachmentName: string;
+  status: 'DRAFT' | 'PUBLISHED';
+}
+
+function validateProblemStatementInput(
+  body: Record<string, unknown>
+): { data?: ProblemStatementPayload; error?: string } {
+  const title = String(body.title ?? '').replace(/\s+/g, ' ').trim();
+  const description = String(body.description ?? '').trim();
+  const domain = String(body.domain ?? '').replace(/\s+/g, ' ').trim();
+  const organization = String(body.organization ?? '').replace(/\s+/g, ' ').trim();
+  const category = String(body.category ?? '').trim();
+  const eligibility = String(body.eligibility ?? '').trim();
+  const attachmentUrl = String(body.attachmentUrl ?? '').trim();
+  const attachmentName = String(body.attachmentName ?? '').trim();
+  const rawStatus = String(body.status ?? 'DRAFT').trim().toUpperCase();
+
+  if (title.length < 3 || title.length > 200) {
+    return { error: 'Problem Statement Title must be between 3 and 200 characters.' };
+  }
+  if (description.length < 10 || description.length > 5000) {
+    return { error: 'Description must be between 10 and 5000 characters.' };
+  }
+  if (domain.length < 2 || domain.length > 100) {
+    return { error: 'Domain / Theme must be between 2 and 100 characters.' };
+  }
+  if (organization.length < 2 || organization.length > 150) {
+    return { error: 'Organized By must be between 2 and 150 characters.' };
+  }
+  if (!ALLOWED_PS_CATEGORIES.has(category)) {
+    return { error: 'Category must be Software, Hardware, or Interdisciplinary.' };
+  }
+  if (eligibility.length > 300) {
+    return { error: 'Eligibility must be 300 characters or fewer.' };
+  }
+  if (attachmentUrl.length > 500) {
+    return { error: 'Attachment URL must be 500 characters or fewer.' };
+  }
+  if (
+    attachmentUrl &&
+    !/^(https?:\/\/|\/)/i.test(attachmentUrl)
+  ) {
+    return { error: 'Attachment URL must start with https://, http://, or /.' };
+  }
+  if (attachmentName.length > 150) {
+    return { error: 'Attachment label must be 150 characters or fewer.' };
+  }
+  if (!ALLOWED_PS_STATUSES.has(rawStatus)) {
+    return { error: 'Status must be DRAFT or PUBLISHED.' };
+  }
+
+  return {
+    data: {
+      title,
+      description,
+      domain,
+      organization,
+      category,
+      eligibility,
+      attachmentUrl,
+      attachmentName,
+      status: rawStatus as 'DRAFT' | 'PUBLISHED',
+    },
+  };
+}
+
+function dedupeCaseInsensitive(values: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const cleaned = raw.replace(/\s+/g, ' ').trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(cleaned);
+    }
+  }
+  return result.sort((a, b) => a.localeCompare(b));
+}
+
+async function resolveCanonicalPsField(
+  column: 'domain' | 'organization',
+  value: string
+): Promise<string> {
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  const res = await dbExecute([
+    {
+      sql: `SELECT ${column} AS val FROM problem_statements WHERE LOWER(${column}) = LOWER(?) LIMIT 1`,
+      args: [{ type: 'text', value: cleaned }],
+    },
+  ]);
+  const existing = mapRows(res[0])[0]?.val;
+  return existing ? String(existing) : cleaned;
+}
+
+function mapProblemStatementRow(r: Record<string, string | number | null>) {
+  return {
+    id: Number(r.id),
+    psId: String(r.ps_id),
+    title: String(r.title),
+    description: String(r.description),
+    domain: String(r.domain),
+    organization: String(r.organization ?? ''),
+    category: String(r.category),
+    eligibility: String(r.eligibility ?? ''),
+    attachmentUrl: String(r.attachment_url ?? ''),
+    attachmentName: String(r.attachment_name ?? ''),
+    releaseYear: Number(r.release_year ?? 2026),
+    status: String(r.status) as 'DRAFT' | 'PUBLISHED' | 'ARCHIVED',
+    publishedByEmail: String(r.published_by_email ?? ''),
+    publishedAt: String(r.published_at ?? ''),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  };
+}
+
+interface AuthenticatedUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  isProtected: boolean;
+  status: string;
+  createdAt: string;
+  teamId?: string;
+  teamName?: string;
+}
+
+function sendJson(res: ServerResponse, status: number, data: unknown): void {
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  });
+  res.end(JSON.stringify(data));
+}
+
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const raw = Buffer.concat(chunks).toString('utf8');
+  return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+}
+
+async function authenticateRequest(req: IncomingMessage): Promise<AuthenticatedUser | null> {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const claims = verifySessionToken(token);
+  if (!claims) return null;
+
+  if (claims.role === 'TEAM_LEADER' && claims.sub) {
+    const teamRes = await dbExecute([
+      {
+        sql: 'SELECT id, team_id, team_name, full_name, gmail, created_at FROM registered_teams WHERE id = ?',
+        args: [{ type: 'integer', value: String(claims.sub) }],
+      },
+    ]);
+    const team = mapRows(teamRes[0])[0];
+    if (!team) return null;
+    return {
+      id: Number(team.id),
+      name: String(team.full_name),
+      email: String(team.gmail),
+      role: 'TEAM_LEADER',
+      isProtected: false,
+      status: 'ACTIVE',
+      createdAt: String(team.created_at),
+      teamId: String(team.team_id),
+      teamName: String(team.team_name),
+    };
+  }
+
+  if (!claims.sub) return null;
+
+  const userRes = await dbExecute([
+    {
+      sql: 'SELECT id, name, email, role, is_protected, status, created_at FROM users WHERE id = ?',
+      args: [{ type: 'integer', value: String(claims.sub) }],
+    },
+  ]);
+  const user = mapRows(userRes[0])[0];
+  if (!user || user.status !== 'ACTIVE') return null;
+
+  return {
+    id: Number(user.id),
+    name: String(user.name),
+    email: String(user.email),
+    role: String(user.role),
+    isProtected: Number(user.is_protected) === 1,
+    status: String(user.status),
+    createdAt: String(user.created_at),
+  };
+}
+
+const server = http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  if (req.method === 'OPTIONS') {
+    sendJson(res, 204, {});
+    return;
+  }
+
+  const url = new URL(req.url || '/', `http://localhost:${PORT}`);
+  const pathname = url.pathname;
+
+  try {
+    if (req.method === 'GET' && pathname === '/api/health') {
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/teams') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in to view registered teams.' });
+        return;
+      }
+
+      if (actor.role === 'TEAM_LEADER' && actor.teamId) {
+        const results = await dbExecute([
+          {
+            sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
+                         registration_type, college_name, course_type, department_code,
+                         role_designation, organization_name, created_at
+                  FROM registered_teams WHERE team_id = ?`,
+            args: [{ type: 'text', value: actor.teamId }],
+          },
+        ]);
+        const teams = mapRows(results[0]).map((r) => ({
+          id: Number(r.id),
+          teamId: String(r.team_id),
+          teamName: String(r.team_name),
+          fullName: String(r.full_name),
+          gmail: String(r.gmail),
+          gender: String(r.gender),
+          mobileNumber: String(r.mobile_number),
+          registrationType: String(r.registration_type || 'Student'),
+          collegeName: String(r.college_name ?? ''),
+          courseType: String(r.course_type ?? ''),
+          departmentCode: String(r.department_code ?? ''),
+          roleDesignation: String(r.role_designation ?? ''),
+          organizationName: String(r.organization_name ?? ''),
+          createdAt: String(r.created_at),
+        }));
+        sendJson(res, 200, { teams });
+        return;
+      }
+
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN' && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+      const results = await dbExecute([
+        `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
+                registration_type, college_name, course_type, department_code,
+                role_designation, organization_name, created_at
+         FROM registered_teams ORDER BY id DESC`,
+      ]);
+      const teams = mapRows(results[0]).map((r) => ({
+        id: Number(r.id),
+        teamId: String(r.team_id),
+        teamName: String(r.team_name),
+        fullName: String(r.full_name),
+        gmail: String(r.gmail),
+        gender: String(r.gender),
+        mobileNumber: String(r.mobile_number),
+        registrationType: String(r.registration_type || 'Student'),
+        collegeName: String(r.college_name ?? ''),
+        courseType: String(r.course_type ?? ''),
+        departmentCode: String(r.department_code ?? ''),
+        roleDesignation: String(r.role_designation ?? ''),
+        organizationName: String(r.organization_name ?? ''),
+        createdAt: String(r.created_at),
+      }));
+      sendJson(res, 200, { teams });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/teams') {
+      const body = await readBody(req);
+      const teamName = String(body.teamName || '').trim();
+      const fullName = String(body.fullName || '').trim();
+      const gmail = String(body.gmail || '').trim().toLowerCase();
+      const gender = String(body.gender || '').trim();
+      const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
+      const password = String(body.password || '');
+      const registrationType = String(body.registrationType || 'Student').trim() === 'Other' ? 'Other' : 'Student';
+      const collegeName = registrationType === 'Student' ? String(body.collegeName || '').trim() : '';
+      const courseType = registrationType === 'Student' ? String(body.courseType || '').trim() : '';
+      const departmentCode = registrationType === 'Student' ? String(body.departmentCode || '').trim() : '';
+      const roleDesignation = registrationType === 'Other' ? String(body.roleDesignation || '').trim() : '';
+      const organizationName = registrationType === 'Other' ? String(body.organizationName || '').trim() : '';
+
+      if (
+        !teamName ||
+        !fullName ||
+        !/^[^\s@]+@gmail\.com$/i.test(gmail) ||
+        !/^\d{10}$/.test(mobileNumber) ||
+        password.length < 6
+      ) {
+        sendJson(res, 400, {
+          error: 'Invalid registration details. Password must be at least 6 characters.',
+        });
+        return;
+      }
+
+      if (registrationType === 'Student') {
+        if (collegeName.length < 2 || !courseType || departmentCode.length < 2) {
+          sendJson(res, 400, {
+            error: 'Please enter College Name, Course Type, and Department Code.',
+          });
+          return;
+        }
+      } else {
+        if (roleDesignation.length < 2 || organizationName.length < 2) {
+          sendJson(res, 400, {
+            error: 'Please enter both Role / Designation and Organization / Institution Name.',
+          });
+          return;
+        }
+      }
+
+      const existingTeam = await dbExecute([
+        {
+          sql: 'SELECT id FROM registered_teams WHERE lower(gmail) = ?',
+          args: [{ type: 'text', value: gmail }],
+        },
+      ]);
+      if (mapRows(existingTeam[0]).length > 0) {
+        sendJson(res, 409, { error: 'A team is already registered with this Gmail address.' });
+        return;
+      }
+
+      const passwordHash = hashPassword(password);
+      const now = new Date().toISOString();
+      let teamId = '';
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        teamId = await allocateNextTeamId();
+        try {
+          await dbExecute([
+            {
+              sql: `INSERT INTO registered_teams (
+                      team_id, team_name, full_name, gmail, gender, mobile_number, password_hash,
+                      registration_type, college_name, course_type, department_code,
+                      role_designation, organization_name, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              args: [
+                { type: 'text', value: teamId },
+                { type: 'text', value: teamName },
+                { type: 'text', value: fullName },
+                { type: 'text', value: gmail },
+                { type: 'text', value: gender || 'Other' },
+                { type: 'text', value: mobileNumber },
+                { type: 'text', value: passwordHash },
+                { type: 'text', value: registrationType },
+                { type: 'text', value: collegeName },
+                { type: 'text', value: courseType },
+                { type: 'text', value: departmentCode },
+                { type: 'text', value: roleDesignation },
+                { type: 'text', value: organizationName },
+                { type: 'text', value: now },
+              ],
+            },
+          ]);
+          break;
+        } catch (insertErr) {
+          const msg = insertErr instanceof Error ? insertErr.message : '';
+          if (!msg.toLowerCase().includes('unique') || attempt === 4) {
+            throw insertErr;
+          }
+        }
+      }
+
+      sendJson(res, 201, { teamId });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/team-login') {
+      const body = await readBody(req);
+      const gmail = String(body.gmail || '').trim().toLowerCase();
+      const password = String(body.password || '');
+
+      if (!gmail || !password) {
+        sendJson(res, 400, { error: 'Registered Gmail and password are required.' });
+        return;
+      }
+
+      const teamRes = await dbExecute([
+        {
+          sql: 'SELECT id, team_id, team_name, full_name, gmail, password_hash FROM registered_teams WHERE lower(gmail) = ?',
+          args: [{ type: 'text', value: gmail }],
+        },
+      ]);
+      const team = mapRows(teamRes[0])[0];
+
+      if (!team || !team.password_hash || !verifyPassword(password, String(team.password_hash))) {
+        await recordAuditLog({
+          actorEmail: gmail,
+          actorRole: 'ANONYMOUS',
+          action: 'TEAM_LOGIN_FAILED',
+          target: gmail,
+          details: 'Invalid registered Gmail or password.',
+        });
+        sendJson(res, 401, { error: 'Invalid registered Gmail or password.' });
+        return;
+      }
+
+      const token = signSessionToken({
+        sub: Number(team.id),
+        email: String(team.gmail),
+        role: 'TEAM_LEADER',
+      });
+
+      await recordAuditLog({
+        actorId: Number(team.id),
+        actorEmail: String(team.gmail),
+        actorRole: 'TEAM_LEADER',
+        action: 'TEAM_LOGIN_SUCCESS',
+        target: String(team.team_id),
+        details: `Team Leader signed in for ${team.team_name}.`,
+      });
+
+      sendJson(res, 200, {
+        token,
+        user: {
+          id: Number(team.id),
+          name: String(team.full_name),
+          email: String(team.gmail),
+          role: 'TEAM_LEADER',
+          isProtected: false,
+          teamId: String(team.team_id),
+          teamName: String(team.team_name),
+        },
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      const body = await readBody(req);
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+
+      if (!email || !password) {
+        sendJson(res, 400, { error: 'Email and password are required.' });
+        return;
+      }
+
+      const userRes = await dbExecute([
+        {
+          sql: 'SELECT id, name, email, password_hash, role, is_protected, status FROM users WHERE lower(email) = ?',
+          args: [{ type: 'text', value: email }],
+        },
+      ]);
+      const user = mapRows(userRes[0])[0];
+
+      if (!user || !verifyPassword(password, String(user.password_hash))) {
+        await recordAuditLog({
+          actorEmail: email,
+          actorRole: 'ANONYMOUS',
+          action: 'LOGIN_FAILED',
+          target: email,
+          details: 'Invalid email or password.',
+        });
+        sendJson(res, 401, { error: 'Invalid email or password.' });
+        return;
+      }
+
+      if (user.status !== 'ACTIVE') {
+        sendJson(res, 403, { error: 'Account is disabled.' });
+        return;
+      }
+
+      const token = signSessionToken({
+        sub: Number(user.id),
+        email: String(user.email),
+        role: String(user.role),
+      });
+
+      await recordAuditLog({
+        actorId: Number(user.id),
+        actorEmail: String(user.email),
+        actorRole: String(user.role),
+        action: 'LOGIN_SUCCESS',
+        target: String(user.email),
+        details: 'Authenticated via backend RBAC.',
+      });
+
+      sendJson(res, 200, {
+        token,
+        user: {
+          id: Number(user.id),
+          name: String(user.name),
+          email: String(user.email),
+          role: String(user.role),
+          isProtected: Number(user.is_protected) === 1,
+        },
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/auth/me') {
+      const user = await authenticateRequest(req);
+      if (!user) {
+        sendJson(res, 401, { error: 'Unauthorized' });
+        return;
+      }
+      sendJson(res, 200, { user });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/change-password') {
+      const user = await authenticateRequest(req);
+      if (!user) {
+        sendJson(res, 401, { error: 'Unauthorized' });
+        return;
+      }
+      const body = await readBody(req);
+      const currentPassword = String(body.currentPassword || '');
+      const newPassword = String(body.newPassword || '');
+
+      if (newPassword.length < 8) {
+        sendJson(res, 400, { error: 'New password must be at least 8 characters.' });
+        return;
+      }
+
+      const dbRes = await dbExecute([
+        {
+          sql: 'SELECT password_hash FROM users WHERE id = ?',
+          args: [{ type: 'integer', value: String(user.id) }],
+        },
+      ]);
+      const row = mapRows(dbRes[0])[0];
+      if (!row || !verifyPassword(currentPassword, String(row.password_hash))) {
+        sendJson(res, 401, { error: 'Current password is incorrect.' });
+        return;
+      }
+
+      const newHash = hashPassword(newPassword);
+      await dbExecute([
+        {
+          sql: 'UPDATE users SET password_hash = ? WHERE id = ?',
+          args: [
+            { type: 'text', value: newHash },
+            { type: 'integer', value: String(user.id) },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: user.id,
+        actorEmail: user.email,
+        actorRole: user.role,
+        action: 'PASSWORD_CHANGED',
+        target: user.email,
+        details: 'Account password rotated securely.',
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (req.method === 'DELETE' && pathname.startsWith('/api/teams/')) {
+      const actor = await authenticateRequest(req);
+      if (!actor || (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN')) {
+        sendJson(res, 403, { error: 'Forbidden: Admin or Developer access required.' });
+        return;
+      }
+      const teamId = decodeURIComponent(pathname.replace('/api/teams/', ''));
+      await dbExecute([
+        {
+          sql: 'DELETE FROM registered_teams WHERE team_id = ?',
+          args: [{ type: 'text', value: teamId }],
+        },
+      ]);
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'DELETE_TEAM',
+        target: teamId,
+        details: `Deleted registered team ${teamId}.`,
+      });
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/admin/users') {
+      const actor = await authenticateRequest(req);
+      if (!actor || (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN')) {
+        sendJson(res, 403, { error: 'Forbidden' });
+        return;
+      }
+      const resUsers = await dbExecute([
+        'SELECT id, name, email, role, is_protected, status, created_at FROM users ORDER BY id ASC',
+      ]);
+      const users = mapRows(resUsers[0]).map((u) => ({
+        id: Number(u.id),
+        name: String(u.name),
+        email: String(u.email),
+        role: String(u.role),
+        isProtected: Number(u.is_protected) === 1,
+        status: String(u.status),
+        createdAt: String(u.created_at),
+      }));
+      sendJson(res, 200, { users });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/users') {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'DEVELOPER') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can manage administrators.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const name = String(body.name || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const role = String(body.role || 'ADMIN').toUpperCase();
+
+      if (!name || !email || password.length < 8) {
+        sendJson(res, 400, {
+          error: 'Name, valid email, and password (min 8 chars) are required.',
+        });
+        return;
+      }
+      if (!ALLOWED_ADMIN_ROLES.has(role)) {
+        sendJson(res, 400, { error: 'Role must be ADMIN, SPOC, or USER.' });
+        return;
+      }
+
+      const passwordHash = hashPassword(password);
+      const now = new Date().toISOString();
+
+      await dbExecute([
+        {
+          sql: `INSERT INTO users (name, email, password_hash, role, is_protected, status, created_at)
+                VALUES (?, ?, ?, ?, 0, 'ACTIVE', ?)`,
+          args: [
+            { type: 'text', value: name },
+            { type: 'text', value: email },
+            { type: 'text', value: passwordHash },
+            { type: 'text', value: role },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'CREATE_USER',
+        target: email,
+        details: `Created user with role ${role}.`,
+      });
+
+      sendJson(res, 201, { ok: true });
+      return;
+    }
+
+    if (req.method === 'PATCH' && /^\/api\/admin\/users\/\d+\/role$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'DEVELOPER') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can change user roles.' });
+        return;
+      }
+
+      const targetId = Number(pathname.split('/')[4]);
+      const body = await readBody(req);
+      const nextRole = String(body.role || '').toUpperCase();
+
+      const targetRes = await dbExecute([
+        {
+          sql: 'SELECT id, email, role, is_protected FROM users WHERE id = ?',
+          args: [{ type: 'integer', value: String(targetId) }],
+        },
+      ]);
+      const target = mapRows(targetRes[0])[0];
+      if (!target) {
+        sendJson(res, 404, { error: 'User not found.' });
+        return;
+      }
+
+      if (Number(target.is_protected) === 1) {
+        await recordAuditLog({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'BLOCKED_PROTECTED_ROLE_CHANGE',
+          target: String(target.email),
+          details: `Blocked attempt to change protected DEVELOPER role to ${nextRole}.`,
+        });
+        sendJson(res, 403, {
+          error: 'Protected DEVELOPER account role cannot be modified or downgraded.',
+        });
+        return;
+      }
+
+      if (!ALLOWED_ADMIN_ROLES.has(nextRole)) {
+        sendJson(res, 400, { error: 'Role must be ADMIN, SPOC, or USER.' });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: 'UPDATE users SET role = ? WHERE id = ?',
+          args: [
+            { type: 'text', value: nextRole },
+            { type: 'integer', value: String(targetId) }],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPDATE_USER_ROLE',
+        target: String(target.email),
+        details: `Changed role from ${target.role} to ${nextRole}.`,
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (req.method === 'DELETE' && /^\/api\/admin\/users\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'DEVELOPER') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can delete accounts.' });
+        return;
+      }
+
+      const targetId = Number(pathname.split('/')[4]);
+      const targetRes = await dbExecute([
+        {
+          sql: 'SELECT id, email, role, is_protected FROM users WHERE id = ?',
+          args: [{ type: 'integer', value: String(targetId) }],
+        },
+      ]);
+      const target = mapRows(targetRes[0])[0];
+      if (!target) {
+        sendJson(res, 404, { error: 'User not found.' });
+        return;
+      }
+
+      if (Number(target.is_protected) === 1) {
+        await recordAuditLog({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'BLOCKED_PROTECTED_DELETE',
+          target: String(target.email),
+          details: 'Blocked attempt to delete permanent protected DEVELOPER account.',
+        });
+        sendJson(res, 403, { error: 'Permanent DEVELOPER account cannot be deleted.' });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: 'DELETE FROM users WHERE id = ?',
+          args: [{ type: 'integer', value: String(targetId) }],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'DELETE_USER',
+        target: String(target.email),
+        details: `Deleted ${target.role} account.`,
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/admin/audit-logs') {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'DEVELOPER') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can view audit logs.' });
+        return;
+      }
+      const logsRes = await dbExecute([
+        'SELECT id, actor_email, actor_role, action, target, details, created_at FROM audit_logs ORDER BY id DESC LIMIT 100',
+      ]);
+      const logs = mapRows(logsRes[0]).map((l) => ({
+        id: Number(l.id),
+        actorEmail: String(l.actor_email),
+        actorRole: String(l.actor_role),
+        action: String(l.action),
+        target: String(l.target ?? ''),
+        details: String(l.details ?? ''),
+        createdAt: String(l.created_at),
+      }));
+      sendJson(res, 200, { logs });
+      return;
+    }
+
+    // Public: Only PUBLISHED problem statements (never exposes DRAFT or deleted)
+    if (req.method === 'GET' && pathname === '/api/problem-statements') {
+      const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+      const domain = (url.searchParams.get('domain') || '').trim();
+      const category = (url.searchParams.get('category') || '').trim();
+      const sortByParam = url.searchParams.get('sortBy') || 'createdAt';
+      const sortOrderParam = url.searchParams.get('sortOrder') === 'asc' ? 'ASC' : 'DESC';
+      const sortCol = PS_SORT_COLUMNS[sortByParam] || 'created_at';
+
+      const conditions: string[] = [`status = 'PUBLISHED'`];
+      const args: Array<{ type: 'text' | 'integer'; value: string }> = [];
+
+      if (domain && domain !== 'All') {
+        conditions.push('domain = ?');
+        args.push({ type: 'text', value: domain });
+      }
+      if (category && category !== 'All') {
+        conditions.push('category = ?');
+        args.push({ type: 'text', value: category });
+      }
+      if (search) {
+        const pattern = `%${search}%`;
+        conditions.push(
+          '(LOWER(ps_id) LIKE ? OR LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(domain) LIKE ? OR LOWER(organization) LIKE ?)'
+        );
+        for (let i = 0; i < 5; i += 1) {
+          args.push({ type: 'text', value: pattern });
+        }
+      }
+
+      const whereSql = `WHERE ${conditions.join(' AND ')}`;
+      const results = await dbExecute([
+        {
+          sql: `SELECT id, ps_id, title, description, domain, organization, category, eligibility,
+                       attachment_url, attachment_name, release_year, status,
+                       published_by_email, published_at, created_at, updated_at
+                FROM problem_statements ${whereSql}
+                ORDER BY ${sortCol} ${sortOrderParam}, id DESC`,
+          args,
+        },
+        `SELECT DISTINCT domain FROM problem_statements WHERE status = 'PUBLISHED' ORDER BY domain ASC`,
+        `SELECT DISTINCT category FROM problem_statements WHERE status = 'PUBLISHED' ORDER BY category ASC`,
+      ]);
+
+      const items = mapRows(results[0]).map(mapProblemStatementRow);
+      const domains = mapRows(results[1])
+        .map((r) => String(r.domain))
+        .filter(Boolean);
+      const categories = mapRows(results[2])
+        .map((r) => String(r.category))
+        .filter(Boolean);
+
+      sendJson(res, 200, { items, total: items.length, domains, categories });
+      return;
+    }
+
+    // Admin/Developer: List problem statements with search, filter, sort & pagination
+    if (req.method === 'GET' && pathname === '/api/admin/problem-statements') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage problem statements.' });
+        return;
+      }
+
+      const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+      const domain = (url.searchParams.get('domain') || '').trim();
+      const category = (url.searchParams.get('category') || '').trim();
+      const statusFilter = (url.searchParams.get('status') || '').trim().toUpperCase();
+      const sortByParam = url.searchParams.get('sortBy') || 'updatedAt';
+      const sortOrderParam = url.searchParams.get('sortOrder') === 'asc' ? 'ASC' : 'DESC';
+      const sortCol = PS_SORT_COLUMNS[sortByParam] || 'updated_at';
+      const page = Math.max(1, Number(url.searchParams.get('page') || 1) || 1);
+      const pageSize = Math.min(50, Math.max(1, Number(url.searchParams.get('pageSize') || 10) || 10));
+      const offset = (page - 1) * pageSize;
+
+      const conditions: string[] = [];
+      const args: Array<{ type: 'text' | 'integer'; value: string }> = [];
+
+      if (statusFilter && statusFilter !== 'ALL' && ALLOWED_PS_STATUSES.has(statusFilter)) {
+        conditions.push('status = ?');
+        args.push({ type: 'text', value: statusFilter });
+      }
+      if (domain && domain !== 'All') {
+        conditions.push('domain = ?');
+        args.push({ type: 'text', value: domain });
+      }
+      if (category && category !== 'All') {
+        conditions.push('category = ?');
+        args.push({ type: 'text', value: category });
+      }
+      if (search) {
+        const pattern = `%${search}%`;
+        conditions.push(
+          '(LOWER(ps_id) LIKE ? OR LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(domain) LIKE ? OR LOWER(organization) LIKE ?)'
+        );
+        for (let i = 0; i < 5; i += 1) {
+          args.push({ type: 'text', value: pattern });
+        }
+      }
+
+      const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const results = await dbExecute([
+        {
+          sql: `SELECT COUNT(*) AS total FROM problem_statements ${whereSql}`,
+          args,
+        },
+        {
+          sql: `SELECT id, ps_id, title, description, domain, organization, category, eligibility,
+                       attachment_url, attachment_name, release_year, status,
+                       published_by_email, published_at, created_at, updated_at
+                FROM problem_statements ${whereSql}
+                ORDER BY ${sortCol} ${sortOrderParam}, id DESC
+                LIMIT ? OFFSET ?`,
+          args: [
+            ...args,
+            { type: 'integer', value: String(pageSize) },
+            { type: 'integer', value: String(offset) },
+          ],
+        },
+        `SELECT COUNT(*) AS total_all,
+                SUM(CASE WHEN status = 'PUBLISHED' THEN 1 ELSE 0 END) AS published_count,
+                SUM(CASE WHEN status = 'DRAFT' THEN 1 ELSE 0 END) AS draft_count,
+                SUM(CASE WHEN status = 'ARCHIVED' THEN 1 ELSE 0 END) AS archived_count
+         FROM problem_statements`,
+        `SELECT DISTINCT domain FROM problem_statements ORDER BY domain ASC`,
+        `SELECT DISTINCT organization FROM problem_statements WHERE organization != '' ORDER BY organization ASC`,
+      ]);
+
+      const total = Number(mapRows(results[0])[0]?.total ?? 0);
+      const items = mapRows(results[1]).map(mapProblemStatementRow);
+      const statsRow = mapRows(results[2])[0] || {};
+      const domains = dedupeCaseInsensitive(
+        mapRows(results[3]).map((r) => String(r.domain ?? ''))
+      );
+      const organizations = dedupeCaseInsensitive(
+        mapRows(results[4]).map((r) => String(r.organization ?? ''))
+      );
+
+      sendJson(res, 200, {
+        items,
+        total,
+        page,
+        pageSize,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+        stats: {
+          total: Number(statsRow.total_all ?? 0),
+          published: Number(statsRow.published_count ?? 0),
+          draft: Number(statsRow.draft_count ?? 0),
+          archived: Number(statsRow.archived_count ?? 0),
+        },
+        domains,
+        organizations,
+      });
+      return;
+    }
+
+    // Admin/Developer: Preview next sequential Problem Statement ID
+    if (req.method === 'GET' && pathname === '/api/admin/problem-statements/next-id') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+      const nextId = await peekNextProblemStatementId();
+      sendJson(res, 200, { nextId });
+      return;
+    }
+
+    // Admin/Developer: Create problem statement (atomic sequential ID generated on backend)
+    if (req.method === 'POST' && pathname === '/api/admin/problem-statements') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can create problem statements.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const parsed = validateProblemStatementInput(body);
+      if (parsed.error || !parsed.data) {
+        sendJson(res, 400, { error: parsed.error || 'Invalid input.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const [canonicalDomain, canonicalOrg, generatedPsId] = await Promise.all([
+        resolveCanonicalPsField('domain', d.domain),
+        resolveCanonicalPsField('organization', d.organization),
+        allocateNextProblemStatementId(),
+      ]);
+      const releaseYear = Number(process.env.HACKATHON_YEAR) || 2026;
+      const now = new Date().toISOString();
+      // Rule: Every newly created problem statement is saved as DRAFT by default.
+      await dbExecute([
+        {
+          sql: `INSERT INTO problem_statements
+                (ps_id, title, description, domain, organization, category, eligibility,
+                 attachment_url, attachment_name, release_year, status, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
+          args: [
+            { type: 'text', value: generatedPsId },
+            { type: 'text', value: d.title },
+            { type: 'text', value: d.description },
+            { type: 'text', value: canonicalDomain },
+            { type: 'text', value: canonicalOrg },
+            { type: 'text', value: d.category },
+            { type: 'text', value: d.eligibility },
+            { type: 'text', value: d.attachmentUrl },
+            { type: 'text', value: d.attachmentName },
+            { type: 'integer', value: String(releaseYear) },
+            { type: 'integer', value: String(actor.id) },
+            { type: 'text', value: now },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'CREATE_PROBLEM_STATEMENT',
+        target: generatedPsId,
+        details: `Created "${d.title}" as DRAFT (${releaseYear}).`,
+      });
+
+      sendJson(res, 201, { ok: true, psId: generatedPsId, status: 'DRAFT' });
+      return;
+    }
+
+    // Admin/Developer: Bulk publish selected problem statements in an atomic transaction
+    if (req.method === 'POST' && pathname === '/api/admin/problem-statements/bulk-publish') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can publish problem statements.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const rawIds = Array.isArray(body.ids) ? body.ids : [];
+      const ids = Array.from(
+        new Set(
+          rawIds
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n > 0)
+        )
+      );
+      if (ids.length === 0 || ids.length > 100) {
+        sendJson(res, 400, { error: 'Select between 1 and 100 valid problem statements to publish.' });
+        return;
+      }
+
+      const placeholders = ids.map(() => '?').join(', ');
+      const idArgs = ids.map((id) => ({ type: 'integer' as const, value: String(id) }));
+
+      const existingRes = await dbExecute([
+        {
+          sql: `SELECT id, ps_id, title, status FROM problem_statements WHERE id IN (${placeholders})`,
+          args: idArgs,
+        },
+      ]);
+      const foundRows = mapRows(existingRes[0]);
+      if (foundRows.length === 0) {
+        sendJson(res, 404, { error: 'No matching problem statements found.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const targetIds = foundRows.map((r) => String(r.ps_id)).join(', ');
+
+      await dbExecute([
+        {
+          sql: `UPDATE problem_statements
+                SET status = 'PUBLISHED',
+                    published_by = ?,
+                    published_by_email = ?,
+                    published_at = ?,
+                    updated_at = ?
+                WHERE id IN (${placeholders})`,
+          args: [
+            { type: 'integer', value: String(actor.id) },
+            { type: 'text', value: actor.email },
+            { type: 'text', value: now },
+            { type: 'text', value: now },
+            ...idArgs,
+          ],
+        },
+        {
+          sql: `INSERT INTO audit_logs (actor_id, actor_email, actor_role, action, target, details, created_at)
+                VALUES (?, ?, ?, 'BULK_PUBLISH_PROBLEM_STATEMENTS', ?, ?, ?)`,
+          args: [
+            { type: 'integer', value: String(actor.id) },
+            { type: 'text', value: actor.email },
+            { type: 'text', value: actor.role },
+            { type: 'text', value: `${foundRows.length} statements` },
+            { type: 'text', value: `Published ${targetIds}` },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      sendJson(res, 200, { ok: true, publishedCount: foundRows.length, psIds: foundRows.map((r) => String(r.ps_id)) });
+      return;
+    }
+
+    // Admin/Developer: Update problem statement (retains original ps_id)
+    if (req.method === 'PATCH' && /^\/api\/admin\/problem-statements\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can edit problem statements.' });
+        return;
+      }
+
+      const id = Number(pathname.split('/')[4]);
+      const targetRes = await dbExecute([
+        {
+          sql: 'SELECT id, ps_id FROM problem_statements WHERE id = ?',
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+      const targetRow = mapRows(targetRes[0])[0];
+      if (!targetRow) {
+        sendJson(res, 404, { error: 'Problem statement not found.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const parsed = validateProblemStatementInput(body);
+      if (parsed.error || !parsed.data) {
+        sendJson(res, 400, { error: parsed.error || 'Invalid input.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const [canonicalDomain, canonicalOrg] = await Promise.all([
+        resolveCanonicalPsField('domain', d.domain),
+        resolveCanonicalPsField('organization', d.organization),
+      ]);
+      const originalPsId = String(targetRow.ps_id);
+      const now = new Date().toISOString();
+      await dbExecute([
+        {
+          sql: `UPDATE problem_statements
+                SET title = ?, description = ?, domain = ?, organization = ?,
+                    category = ?, eligibility = ?, attachment_url = ?, attachment_name = ?,
+                    status = ?, updated_at = ?
+                WHERE id = ?`,
+          args: [
+            { type: 'text', value: d.title },
+            { type: 'text', value: d.description },
+            { type: 'text', value: canonicalDomain },
+            { type: 'text', value: canonicalOrg },
+            { type: 'text', value: d.category },
+            { type: 'text', value: d.eligibility },
+            { type: 'text', value: d.attachmentUrl },
+            { type: 'text', value: d.attachmentName },
+            { type: 'text', value: d.status },
+            { type: 'text', value: now },
+            { type: 'integer', value: String(id) },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPDATE_PROBLEM_STATEMENT',
+        target: originalPsId,
+        details: `Updated "${d.title}" (${d.status}).`,
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Admin/Developer: Publish / Unpublish problem statement
+    if (req.method === 'PATCH' && /^\/api\/admin\/problem-statements\/\d+\/status$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can change status.' });
+        return;
+      }
+
+      const id = Number(pathname.split('/')[4]);
+      const body = await readBody(req);
+      const nextStatus = String(body.status ?? '').trim().toUpperCase();
+      if (!ALLOWED_PS_STATUSES.has(nextStatus)) {
+        sendJson(res, 400, { error: 'Status must be DRAFT, PUBLISHED, or ARCHIVED.' });
+        return;
+      }
+
+      const targetRes = await dbExecute([
+        {
+          sql: 'SELECT id, ps_id, title FROM problem_statements WHERE id = ?',
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+      const target = mapRows(targetRes[0])[0];
+      if (!target) {
+        sendJson(res, 404, { error: 'Problem statement not found.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      if (nextStatus === 'PUBLISHED') {
+        await dbExecute([
+          {
+            sql: `UPDATE problem_statements
+                  SET status = 'PUBLISHED', published_by = ?, published_by_email = ?, published_at = ?, updated_at = ?
+                  WHERE id = ?`,
+            args: [
+              { type: 'integer', value: String(actor.id) },
+              { type: 'text', value: actor.email },
+              { type: 'text', value: now },
+              { type: 'text', value: now },
+              { type: 'integer', value: String(id) },
+            ],
+          },
+        ]);
+      } else {
+        await dbExecute([
+          {
+            sql: 'UPDATE problem_statements SET status = ?, updated_at = ? WHERE id = ?',
+            args: [
+              { type: 'text', value: nextStatus },
+              { type: 'text', value: now },
+              { type: 'integer', value: String(id) },
+            ],
+          },
+        ]);
+      }
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action:
+          nextStatus === 'PUBLISHED'
+            ? 'PUBLISH_PROBLEM_STATEMENT'
+            : nextStatus === 'ARCHIVED'
+            ? 'ARCHIVE_PROBLEM_STATEMENT'
+            : 'UNPUBLISH_PROBLEM_STATEMENT',
+        target: String(target.ps_id),
+        details: `${
+          nextStatus === 'PUBLISHED'
+            ? 'Published'
+            : nextStatus === 'ARCHIVED'
+            ? 'Archived'
+            : 'Unpublished'
+        } "${target.title}".`,
+      });
+
+      sendJson(res, 200, { ok: true, status: nextStatus });
+      return;
+    }
+
+    // Admin/Developer: Delete problem statement
+    if (req.method === 'DELETE' && /^\/api\/admin\/problem-statements\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can delete problem statements.' });
+        return;
+      }
+
+      const id = Number(pathname.split('/')[4]);
+      const targetRes = await dbExecute([
+        {
+          sql: 'SELECT id, ps_id, title FROM problem_statements WHERE id = ?',
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+      const target = mapRows(targetRes[0])[0];
+      if (!target) {
+        sendJson(res, 404, { error: 'Problem statement not found.' });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: 'DELETE FROM problem_statements WHERE id = ?',
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'DELETE_PROBLEM_STATEMENT',
+        target: String(target.ps_id),
+        details: `Deleted problem statement "${target.title}".`,
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Team Leader: Get own team profile, members, and project submission
+    if (req.method === 'GET' && pathname === '/api/team/profile') {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'TEAM_LEADER' || !actor.teamId) {
+        sendJson(res, 403, { error: 'Forbidden: Team Leader access required.' });
+        return;
+      }
+
+      const results = await dbExecute([
+        {
+          sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number, created_at
+                FROM registered_teams WHERE team_id = ?`,
+          args: [{ type: 'text', value: actor.teamId }],
+        },
+        {
+          sql: `SELECT id, team_id, full_name, roll_number, email, phone, department, role_in_team, created_at
+                FROM team_members WHERE team_id = ? ORDER BY id ASC`,
+          args: [{ type: 'text', value: actor.teamId }],
+        },
+        {
+          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution, pdf_filename, pdf_size, submitted_at, updated_at
+                FROM project_submissions WHERE team_id = ?`,
+          args: [{ type: 'text', value: actor.teamId }],
+        },
+      ]);
+
+      const teamRow = mapRows(results[0])[0];
+      if (!teamRow) {
+        sendJson(res, 404, { error: 'Team not found.' });
+        return;
+      }
+
+      const members = mapRows(results[1]).map((m) => ({
+        id: Number(m.id),
+        teamId: String(m.team_id),
+        fullName: String(m.full_name),
+        rollNumber: String(m.roll_number ?? ''),
+        email: String(m.email ?? ''),
+        phone: String(m.phone ?? ''),
+        department: String(m.department ?? ''),
+        roleInTeam: String(m.role_in_team ?? 'Member'),
+        createdAt: String(m.created_at),
+      }));
+
+      const subRow = mapRows(results[2])[0];
+      const submission = subRow
+        ? {
+            id: Number(subRow.id),
+            teamId: String(subRow.team_id),
+            psId: String(subRow.ps_id),
+            psTitle: String(subRow.ps_title ?? ''),
+            proposedSolution: String(subRow.proposed_solution),
+            pdfFilename: String(subRow.pdf_filename ?? ''),
+            pdfSize: Number(subRow.pdf_size ?? 0),
+            hasPdf: Boolean(subRow.pdf_filename),
+            submittedAt: String(subRow.submitted_at),
+            updatedAt: String(subRow.updated_at),
+          }
+        : null;
+
+      sendJson(res, 200, {
+        team: {
+          id: Number(teamRow.id),
+          teamId: String(teamRow.team_id),
+          teamName: String(teamRow.team_name),
+          fullName: String(teamRow.full_name),
+          gmail: String(teamRow.gmail),
+          gender: String(teamRow.gender),
+          mobileNumber: String(teamRow.mobile_number),
+          createdAt: String(teamRow.created_at),
+        },
+        members,
+        submission,
+      });
+      return;
+    }
+
+    // Team Leader: Add team member (up to 5 additional members)
+    if (req.method === 'POST' && pathname === '/api/team/members') {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'TEAM_LEADER' || !actor.teamId) {
+        sendJson(res, 403, { error: 'Forbidden: Team Leader access required.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const fullName = String(body.fullName ?? '').replace(/\s+/g, ' ').trim();
+      const rollNumber = String(body.rollNumber ?? '').trim();
+      const email = String(body.email ?? '').trim().toLowerCase();
+      const phone = String(body.phone ?? '').trim();
+      const department = String(body.department ?? '').trim();
+      const roleInTeam = String(body.roleInTeam ?? 'Member').trim() || 'Member';
+
+      if (fullName.length < 2 || fullName.length > 100) {
+        sendJson(res, 400, { error: 'Member full name must be between 2 and 100 characters.' });
+        return;
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        sendJson(res, 400, { error: 'Enter a valid member email address.' });
+        return;
+      }
+      if (phone && !/^\+?\d{10,15}$/.test(phone.replace(/[\s-]/g, ''))) {
+        sendJson(res, 400, { error: 'Enter a valid 10-digit phone number.' });
+        return;
+      }
+
+      const countRes = await dbExecute([
+        {
+          sql: 'SELECT COUNT(*) AS cnt FROM team_members WHERE team_id = ?',
+          args: [{ type: 'text', value: actor.teamId }],
+        },
+      ]);
+      const count = Number(mapRows(countRes[0])[0]?.cnt ?? 0);
+      if (count >= 5) {
+        sendJson(res, 400, {
+          error: 'Maximum team size reached (1 Team Leader + 5 additional members).',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      await dbExecute([
+        {
+          sql: `INSERT INTO team_members (team_id, full_name, roll_number, email, phone, department, role_in_team, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            { type: 'text', value: actor.teamId },
+            { type: 'text', value: fullName },
+            { type: 'text', value: rollNumber },
+            { type: 'text', value: email },
+            { type: 'text', value: phone },
+            { type: 'text', value: department },
+            { type: 'text', value: roleInTeam },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      sendJson(res, 201, { ok: true });
+      return;
+    }
+
+    // Team Leader: Update team member
+    if (req.method === 'PATCH' && /^\/api\/team\/members\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'TEAM_LEADER' || !actor.teamId) {
+        sendJson(res, 403, { error: 'Forbidden: Team Leader access required.' });
+        return;
+      }
+
+      const memberId = Number(pathname.split('/')[4]);
+      const body = await readBody(req);
+      const fullName = String(body.fullName ?? '').replace(/\s+/g, ' ').trim();
+      const rollNumber = String(body.rollNumber ?? '').trim();
+      const email = String(body.email ?? '').trim().toLowerCase();
+      const phone = String(body.phone ?? '').trim();
+      const department = String(body.department ?? '').trim();
+      const roleInTeam = String(body.roleInTeam ?? 'Member').trim() || 'Member';
+
+      if (fullName.length < 2 || fullName.length > 100) {
+        sendJson(res, 400, { error: 'Member full name must be between 2 and 100 characters.' });
+        return;
+      }
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        sendJson(res, 400, { error: 'Enter a valid member email address.' });
+        return;
+      }
+      if (phone && !/^\+?\d{10,15}$/.test(phone.replace(/[\s-]/g, ''))) {
+        sendJson(res, 400, { error: 'Enter a valid 10-digit phone number.' });
+        return;
+      }
+
+      const existingRes = await dbExecute([
+        {
+          sql: 'SELECT id FROM team_members WHERE id = ? AND team_id = ?',
+          args: [
+            { type: 'integer', value: String(memberId) },
+            { type: 'text', value: actor.teamId },
+          ],
+        },
+      ]);
+      if (mapRows(existingRes[0]).length === 0) {
+        sendJson(res, 404, { error: 'Team member not found.' });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: `UPDATE team_members
+                SET full_name = ?, roll_number = ?, email = ?, phone = ?, department = ?, role_in_team = ?
+                WHERE id = ? AND team_id = ?`,
+          args: [
+            { type: 'text', value: fullName },
+            { type: 'text', value: rollNumber },
+            { type: 'text', value: email },
+            { type: 'text', value: phone },
+            { type: 'text', value: department },
+            { type: 'text', value: roleInTeam },
+            { type: 'integer', value: String(memberId) },
+            { type: 'text', value: actor.teamId },
+          ],
+        },
+      ]);
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Team Leader: Delete team member
+    if (req.method === 'DELETE' && /^\/api\/team\/members\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'TEAM_LEADER' || !actor.teamId) {
+        sendJson(res, 403, { error: 'Forbidden: Team Leader access required.' });
+        return;
+      }
+
+      const memberId = Number(pathname.split('/')[4]);
+      const existingRes = await dbExecute([
+        {
+          sql: 'SELECT id FROM team_members WHERE id = ? AND team_id = ?',
+          args: [
+            { type: 'integer', value: String(memberId) },
+            { type: 'text', value: actor.teamId },
+          ],
+        },
+      ]);
+      if (mapRows(existingRes[0]).length === 0) {
+        sendJson(res, 404, { error: 'Team member not found.' });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: 'DELETE FROM team_members WHERE id = ? AND team_id = ?',
+          args: [
+            { type: 'integer', value: String(memberId) },
+            { type: 'text', value: actor.teamId },
+          ],
+        },
+      ]);
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Team Leader: Submit or update project submission (Problem Statement + Proposed Solution + PDF)
+    if (req.method === 'POST' && pathname === '/api/team/submission') {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'TEAM_LEADER' || !actor.teamId) {
+        sendJson(res, 403, { error: 'Forbidden: Team Leader access required.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const psId = String(body.psId ?? '').trim();
+      const proposedSolution = String(body.proposedSolution ?? '').trim();
+      const pdfFilename = String(body.pdfFilename ?? '').trim();
+      const pdfData = String(body.pdfData ?? '').trim();
+
+      if (!psId) {
+        sendJson(res, 400, { error: 'Please select a published Problem Statement.' });
+        return;
+      }
+      if (proposedSolution.length < 20 || proposedSolution.length > 10000) {
+        sendJson(res, 400, {
+          error: 'Proposed solution must be between 20 and 10000 characters.',
+        });
+        return;
+      }
+
+      const psRes = await dbExecute([
+        {
+          sql: `SELECT ps_id, title FROM problem_statements WHERE ps_id = ? AND status = 'PUBLISHED'`,
+          args: [{ type: 'text', value: psId }],
+        },
+        {
+          sql: `SELECT id, pdf_filename, pdf_data, pdf_size, submitted_at FROM project_submissions WHERE team_id = ?`,
+          args: [{ type: 'text', value: actor.teamId }],
+        },
+      ]);
+
+      const psRow = mapRows(psRes[0])[0];
+      if (!psRow) {
+        sendJson(res, 400, { error: 'Selected Problem Statement is not available or not published.' });
+        return;
+      }
+
+      const existingSub = mapRows(psRes[1])[0];
+      let finalPdfFilename = existingSub ? String(existingSub.pdf_filename ?? '') : '';
+      let finalPdfData = existingSub ? String(existingSub.pdf_data ?? '') : '';
+      let finalPdfSize = existingSub ? Number(existingSub.pdf_size ?? 0) : 0;
+
+      if (pdfData) {
+        if (!pdfFilename.toLowerCase().endsWith('.pdf')) {
+          sendJson(res, 400, { error: 'Only PDF (.pdf) files are allowed.' });
+          return;
+        }
+        if (
+          pdfData.startsWith('data:') &&
+          !pdfData.startsWith('data:application/pdf;base64,')
+        ) {
+          sendJson(res, 400, { error: 'Only PDF (application/pdf) files are allowed.' });
+          return;
+        }
+        const cleanBase64 = pdfData.replace(/^data:application\/pdf;base64,/, '');
+        const buffer = Buffer.from(cleanBase64, 'base64');
+        if (buffer.byteLength === 0 || buffer.byteLength > 3 * 1024 * 1024) {
+          sendJson(res, 400, { error: 'Project PDF must be between 1 byte and 3 MB.' });
+          return;
+        }
+        if (buffer.subarray(0, 5).toString('utf8') !== '%PDF-') {
+          sendJson(res, 400, { error: 'Invalid file content. Only valid PDF files are accepted.' });
+          return;
+        }
+        finalPdfFilename = `${actor.teamId}.pdf`;
+        finalPdfData = cleanBase64;
+        finalPdfSize = buffer.byteLength;
+      } else if (!finalPdfData) {
+        sendJson(res, 400, { error: 'Please upload your project documentation in PDF format.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      if (existingSub) {
+        await dbExecute([
+          {
+            sql: `UPDATE project_submissions
+                  SET ps_id = ?, ps_title = ?, proposed_solution = ?,
+                      pdf_filename = ?, pdf_data = ?, pdf_size = ?, updated_at = ?
+                  WHERE team_id = ?`,
+            args: [
+              { type: 'text', value: String(psRow.ps_id) },
+              { type: 'text', value: String(psRow.title) },
+              { type: 'text', value: proposedSolution },
+              { type: 'text', value: finalPdfFilename },
+              { type: 'text', value: finalPdfData },
+              { type: 'integer', value: String(finalPdfSize) },
+              { type: 'text', value: now },
+              { type: 'text', value: actor.teamId },
+            ],
+          },
+        ]);
+      } else {
+        await dbExecute([
+          {
+            sql: `INSERT INTO project_submissions
+                  (team_id, ps_id, ps_title, proposed_solution, pdf_filename, pdf_data, pdf_size, submitted_at, updated_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [
+              { type: 'text', value: actor.teamId },
+              { type: 'text', value: String(psRow.ps_id) },
+              { type: 'text', value: String(psRow.title) },
+              { type: 'text', value: proposedSolution },
+              { type: 'text', value: finalPdfFilename },
+              { type: 'text', value: finalPdfData },
+              { type: 'integer', value: String(finalPdfSize) },
+              { type: 'text', value: now },
+              { type: 'text', value: now },
+            ],
+          },
+        ]);
+      }
+
+      sendJson(res, 200, { ok: true, updatedAt: now });
+      return;
+    }
+
+    // Team Leader / Admin / Developer: Download or view uploaded Project PDF
+    if (req.method === 'GET' && pathname === '/api/team/submission/pdf') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      const requestedTeamId = (url.searchParams.get('teamId') || '').trim();
+      const targetTeamId =
+        actor.role === 'TEAM_LEADER'
+          ? actor.teamId
+          : actor.role === 'DEVELOPER' || actor.role === 'ADMIN' || actor.role === 'SPOC'
+          ? requestedTeamId
+          : null;
+
+      if (!targetTeamId) {
+        sendJson(res, 403, { error: 'Forbidden.' });
+        return;
+      }
+
+      const subRes = await dbExecute([
+        {
+          sql: 'SELECT pdf_filename, pdf_data FROM project_submissions WHERE team_id = ?',
+          args: [{ type: 'text', value: targetTeamId }],
+        },
+      ]);
+      const row = mapRows(subRes[0])[0];
+      if (!row || !row.pdf_data) {
+        sendJson(res, 404, { error: 'Project PDF not found.' });
+        return;
+      }
+
+      const pdfBuffer = Buffer.from(String(row.pdf_data), 'base64');
+      const safeName = String(row.pdf_filename || 'project-submission.pdf').replace(/[^A-Za-z0-9._-]/g, '_');
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="${safeName}"`,
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(pdfBuffer);
+      return;
+    }
+
+    // Admin / Developer / SPOC / Team Leader (own): Get full team details, members, submission & PS
+    if (req.method === 'GET' && /^\/api\/teams\/[^/]+\/details$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+
+      const requestedTeamId = decodeURIComponent(pathname.split('/')[3] || '').trim();
+      const isAllowed =
+        actor.role === 'DEVELOPER' ||
+        actor.role === 'ADMIN' ||
+        actor.role === 'SPOC' ||
+        (actor.role === 'TEAM_LEADER' && actor.teamId === requestedTeamId);
+
+      if (!isAllowed) {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+
+      const results = await dbExecute([
+        {
+          sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
+                       registration_type, college_name, course_type, department_code,
+                       role_designation, organization_name, created_at
+                FROM registered_teams WHERE team_id = ?`,
+          args: [{ type: 'text', value: requestedTeamId }],
+        },
+        {
+          sql: `SELECT id, team_id, full_name, roll_number, email, phone, department, role_in_team, created_at
+                FROM team_members WHERE team_id = ? ORDER BY id ASC`,
+          args: [{ type: 'text', value: requestedTeamId }],
+        },
+        {
+          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution, pdf_filename, pdf_size, submitted_at, updated_at
+                FROM project_submissions WHERE team_id = ?`,
+          args: [{ type: 'text', value: requestedTeamId }],
+        },
+      ]);
+
+      const teamRow = mapRows(results[0])[0];
+      if (!teamRow) {
+        sendJson(res, 404, { error: 'Team not found.' });
+        return;
+      }
+
+      const members = mapRows(results[1]).map((m) => ({
+        id: Number(m.id),
+        teamId: String(m.team_id),
+        fullName: String(m.full_name),
+        rollNumber: String(m.roll_number ?? ''),
+        email: String(m.email ?? ''),
+        phone: String(m.phone ?? ''),
+        department: String(m.department ?? ''),
+        roleInTeam: String(m.role_in_team ?? 'Member'),
+        createdAt: String(m.created_at),
+      }));
+
+      const subRow = mapRows(results[2])[0];
+      const submission = subRow
+        ? {
+            id: Number(subRow.id),
+            teamId: String(subRow.team_id),
+            psId: String(subRow.ps_id),
+            psTitle: String(subRow.ps_title ?? ''),
+            proposedSolution: String(subRow.proposed_solution),
+            pdfFilename: String(subRow.pdf_filename ?? ''),
+            pdfSize: Number(subRow.pdf_size ?? 0),
+            hasPdf: Boolean(subRow.pdf_filename),
+            submittedAt: String(subRow.submitted_at),
+            updatedAt: String(subRow.updated_at),
+          }
+        : null;
+
+      let problemStatement = null;
+      if (submission?.psId) {
+        const psRes = await dbExecute([
+          {
+            sql: `SELECT id, ps_id, title, description, domain, organization, category, eligibility,
+                         attachment_url, attachment_name, release_year, status,
+                         published_by_email, published_at, created_at, updated_at
+                  FROM problem_statements WHERE ps_id = ?`,
+            args: [{ type: 'text', value: submission.psId }],
+          },
+        ]);
+        const psRow = mapRows(psRes[0])[0];
+        if (psRow) {
+          problemStatement = mapProblemStatementRow(psRow);
+        }
+      }
+
+      sendJson(res, 200, {
+        team: {
+          id: Number(teamRow.id),
+          teamId: String(teamRow.team_id),
+          teamName: String(teamRow.team_name),
+          fullName: String(teamRow.full_name),
+          gmail: String(teamRow.gmail),
+          gender: String(teamRow.gender),
+          mobileNumber: String(teamRow.mobile_number),
+          registrationType: String(teamRow.registration_type || 'Student'),
+          collegeName: String(teamRow.college_name ?? ''),
+          courseType: String(teamRow.course_type ?? ''),
+          departmentCode: String(teamRow.department_code ?? ''),
+          roleDesignation: String(teamRow.role_designation ?? ''),
+          organizationName: String(teamRow.organization_name ?? ''),
+          createdAt: String(teamRow.created_at),
+        },
+        members,
+        submission,
+        problemStatement,
+      });
+      return;
+    }
+
+    // Public: List Course Types and Department Codes for Registration
+    if (req.method === 'GET' && pathname === '/api/registration-options') {
+      const optRes = await dbExecute([
+        `SELECT id, kind, value FROM academic_options ORDER BY id ASC`,
+      ]);
+      const rows = mapRows(optRes[0]);
+      const courses = rows
+        .filter((r) => r.kind === 'COURSE')
+        .map((r) => ({ id: Number(r.id), kind: 'COURSE' as const, value: String(r.value) }));
+      const departments = rows
+        .filter((r) => r.kind === 'DEPARTMENT')
+        .map((r) => ({ id: Number(r.id), kind: 'DEPARTMENT' as const, value: String(r.value) }));
+      const teamRoles = rows
+        .filter((r) => r.kind === 'TEAM_ROLE')
+        .map((r) => ({ id: Number(r.id), kind: 'TEAM_ROLE' as const, value: String(r.value) }));
+
+      sendJson(res, 200, { courses, departments, teamRoles });
+      return;
+    }
+
+    // Admin/Developer: Add Course Type or Department Code
+    if (req.method === 'POST' && pathname === '/api/admin/registration-options') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage options.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const kind = String(body.kind ?? '').trim().toUpperCase();
+      const value = String(body.value ?? '').replace(/\s+/g, ' ').trim();
+      if (kind !== 'COURSE' && kind !== 'DEPARTMENT' && kind !== 'TEAM_ROLE') {
+        sendJson(res, 400, { error: 'Kind must be COURSE, DEPARTMENT, or TEAM_ROLE.' });
+        return;
+      }
+      if (value.length < 2 || value.length > 60) {
+        sendJson(res, 400, { error: 'Value must be between 2 and 60 characters.' });
+        return;
+      }
+
+      const dupRes = await dbExecute([
+        {
+          sql: `SELECT id FROM academic_options WHERE kind = ? AND LOWER(value) = LOWER(?)`,
+          args: [
+            { type: 'text', value: kind },
+            { type: 'text', value },
+          ],
+        },
+      ]);
+      if (mapRows(dupRes[0]).length > 0) {
+        sendJson(res, 409, { error: `"${value}" already exists.` });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      await dbExecute([
+        {
+          sql: `INSERT INTO academic_options (kind, value, created_at) VALUES (?, ?, ?)`,
+          args: [
+            { type: 'text', value: kind },
+            { type: 'text', value },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'CREATE_REGISTRATION_OPTION',
+        target: `${kind}: ${value}`,
+        details: `Added ${kind.toLowerCase()} option "${value}".`,
+      });
+
+      sendJson(res, 201, { ok: true });
+      return;
+    }
+
+    // Admin/Developer: Update Course Type or Department Code
+    if (req.method === 'PATCH' && /^\/api\/admin\/registration-options\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage options.' });
+        return;
+      }
+
+      const id = Number(pathname.split('/')[4]);
+      const targetRes = await dbExecute([
+        {
+          sql: `SELECT id, kind, value FROM academic_options WHERE id = ?`,
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+      const target = mapRows(targetRes[0])[0];
+      if (!target) {
+        sendJson(res, 404, { error: 'Option not found.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const value = String(body.value ?? '').replace(/\s+/g, ' ').trim();
+      if (value.length < 2 || value.length > 60) {
+        sendJson(res, 400, { error: 'Value must be between 2 and 60 characters.' });
+        return;
+      }
+
+      const dupRes = await dbExecute([
+        {
+          sql: `SELECT id FROM academic_options WHERE kind = ? AND LOWER(value) = LOWER(?) AND id != ?`,
+          args: [
+            { type: 'text', value: String(target.kind) },
+            { type: 'text', value },
+            { type: 'integer', value: String(id) },
+          ],
+        },
+      ]);
+      if (mapRows(dupRes[0]).length > 0) {
+        sendJson(res, 409, { error: `"${value}" already exists.` });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: `UPDATE academic_options SET value = ? WHERE id = ?`,
+          args: [
+            { type: 'text', value },
+            { type: 'integer', value: String(id) },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPDATE_REGISTRATION_OPTION',
+        target: `${target.kind}: ${value}`,
+        details: `Updated "${target.value}" to "${value}".`,
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Admin/Developer: Delete Course Type or Department Code
+    if (req.method === 'DELETE' && /^\/api\/admin\/registration-options\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage options.' });
+        return;
+      }
+
+      const id = Number(pathname.split('/')[4]);
+      const targetRes = await dbExecute([
+        {
+          sql: `SELECT id, kind, value FROM academic_options WHERE id = ?`,
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+      const target = mapRows(targetRes[0])[0];
+      if (!target) {
+        sendJson(res, 404, { error: 'Option not found.' });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: `DELETE FROM academic_options WHERE id = ?`,
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'DELETE_REGISTRATION_OPTION',
+        target: `${target.kind}: ${target.value}`,
+        details: `Deleted ${String(target.kind).toLowerCase()} option "${target.value}".`,
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Not found' });
+  } catch (err) {
+    console.error('API Error:', err);
+    sendJson(res, 500, { error: err instanceof Error ? err.message : 'Internal server error' });
+  }
+});
+
+ensureSchema()
+  .then(() => seedProtectedDeveloper())
+  .then(() => {
+    server.listen(PORT, () => {
+      console.log(`TRINITY HACK RBAC API (TypeScript) running at http://localhost:${PORT}`);
+    });
+  })
+  .catch((err: unknown) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });

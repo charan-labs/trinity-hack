@@ -1,0 +1,480 @@
+export type UserRole = 'DEVELOPER' | 'ADMIN' | 'SPOC' | 'TEAM_LEADER' | 'USER';
+
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  isProtected: boolean;
+  status?: string;
+  createdAt?: string;
+  teamId?: string;
+  teamName?: string;
+}
+
+export interface RegisteredTeam {
+  id: number;
+  teamId: string;
+  teamName: string;
+  fullName: string;
+  gmail: string;
+  gender: 'Male' | 'Female' | 'Other';
+  mobileNumber: string;
+  registrationType?: 'Student' | 'Other';
+  collegeName?: string;
+  courseType?: string;
+  departmentCode?: string;
+  roleDesignation?: string;
+  organizationName?: string;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  target: string;
+  details: string;
+  createdAt: string;
+}
+
+const TOKEN_STORAGE_KEY = 'trinity_hack_auth_token';
+
+export function getAuthToken(): string | null {
+  return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setAuthToken(token: string): void {
+  sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+}
+
+export function clearAuthToken(): void {
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+}
+
+async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(path, { ...options, headers });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((payload as { error?: string }).error || `Request failed (${res.status})`);
+  }
+  return payload as T;
+}
+
+export async function registerTeam(input: {
+  teamName: string;
+  fullName: string;
+  gmail: string;
+  gender: string;
+  mobileNumber: string;
+  password: string;
+  registrationType: 'Student' | 'Other';
+  collegeName?: string;
+  courseType?: string;
+  departmentCode?: string;
+  roleDesignation?: string;
+  organizationName?: string;
+}): Promise<{ teamId: string }> {
+  return apiFetch<{ teamId: string }>('/api/teams', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchTeams(): Promise<RegisteredTeam[]> {
+  const data = await apiFetch<{ teams: RegisteredTeam[] }>('/api/teams');
+  return data.teams;
+}
+
+export async function deleteTeam(teamId: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/teams/${encodeURIComponent(teamId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function loginWithBackend(
+  email: string,
+  password: string
+): Promise<{ token: string; user: AuthUser }> {
+  const data = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+  setAuthToken(data.token);
+  return data;
+}
+
+export async function loginTeamLeader(
+  gmail: string,
+  password: string
+): Promise<{ token: string; user: AuthUser }> {
+  const data = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/team-login', {
+    method: 'POST',
+    body: JSON.stringify({ gmail, password }),
+  });
+  setAuthToken(data.token);
+  return data;
+}
+
+export async function fetchCurrentUser(): Promise<AuthUser | null> {
+  const token = getAuthToken();
+  if (!token) return null;
+  try {
+    const data = await apiFetch<{ user: AuthUser }>('/api/auth/me');
+    return data.user;
+  } catch {
+    clearAuthToken();
+    return null;
+  }
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function fetchAdminUsers(): Promise<AuthUser[]> {
+  const data = await apiFetch<{ users: AuthUser[] }>('/api/admin/users');
+  return data.users;
+}
+
+export async function createAdminUser(input: {
+  name: string;
+  email: string;
+  password: string;
+  role: 'ADMIN' | 'SPOC' | 'USER';
+}): Promise<void> {
+  await apiFetch<{ ok: boolean }>('/api/admin/users', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateAdminUserRole(
+  userId: number,
+  role: 'ADMIN' | 'SPOC' | 'USER'
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/users/${userId}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function deleteAdminUser(userId: number): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/users/${userId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchAuditLogs(): Promise<AuditLogEntry[]> {
+  const data = await apiFetch<{ logs: AuditLogEntry[] }>('/api/admin/audit-logs');
+  return data.logs;
+}
+
+export type ProblemStatementStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type ProblemStatementCategory = 'Software' | 'Hardware' | 'Interdisciplinary';
+
+export interface ProblemStatementRecord {
+  id: number;
+  psId: string;
+  title: string;
+  description: string;
+  domain: string;
+  organization: string;
+  category: ProblemStatementCategory;
+  eligibility: string;
+  attachmentUrl: string;
+  attachmentName: string;
+  releaseYear: number;
+  status: ProblemStatementStatus;
+  publishedByEmail: string;
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProblemStatementInput {
+  psId: string;
+  title: string;
+  description: string;
+  domain: string;
+  organization: string;
+  category: ProblemStatementCategory;
+  eligibility: string;
+  attachmentUrl: string;
+  attachmentName: string;
+  status: ProblemStatementStatus;
+}
+
+export interface PublicProblemStatementsResponse {
+  items: ProblemStatementRecord[];
+  total: number;
+  domains: string[];
+  categories: string[];
+}
+
+export interface AdminProblemStatementsResponse {
+  items: ProblemStatementRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  stats: {
+    total: number;
+    published: number;
+    draft: number;
+    archived: number;
+  };
+  domains: string[];
+  organizations: string[];
+}
+
+export async function fetchPublicProblemStatements(params?: {
+  search?: string;
+  domain?: string;
+  category?: string;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+}): Promise<PublicProblemStatementsResponse> {
+  const qs = new URLSearchParams();
+  if (params?.search) qs.set('search', params.search);
+  if (params?.domain && params.domain !== 'All') qs.set('domain', params.domain);
+  if (params?.category && params.category !== 'All') qs.set('category', params.category);
+  if (params?.sortBy) qs.set('sortBy', params.sortBy);
+  if (params?.sortOrder) qs.set('sortOrder', params.sortOrder);
+  const query = qs.toString();
+  return apiFetch<PublicProblemStatementsResponse>(
+    `/api/problem-statements${query ? `?${query}` : ''}`
+  );
+}
+
+export async function fetchAdminProblemStatements(params: {
+  search?: string;
+  domain?: string;
+  category?: string;
+  status?: 'ALL' | ProblemStatementStatus;
+  sortBy?: string;
+  sortOrder?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+}): Promise<AdminProblemStatementsResponse> {
+  const qs = new URLSearchParams();
+  if (params.search) qs.set('search', params.search);
+  if (params.domain && params.domain !== 'All') qs.set('domain', params.domain);
+  if (params.category && params.category !== 'All') qs.set('category', params.category);
+  if (params.status && params.status !== 'ALL') qs.set('status', params.status);
+  if (params.sortBy) qs.set('sortBy', params.sortBy);
+  if (params.sortOrder) qs.set('sortOrder', params.sortOrder);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.pageSize) qs.set('pageSize', String(params.pageSize));
+  return apiFetch<AdminProblemStatementsResponse>(
+    `/api/admin/problem-statements?${qs.toString()}`
+  );
+}
+
+export async function fetchNextProblemStatementId(): Promise<string> {
+  const data = await apiFetch<{ nextId: string }>('/api/admin/problem-statements/next-id');
+  return data.nextId;
+}
+
+export async function createProblemStatement(
+  input: ProblemStatementInput
+): Promise<{ ok: boolean; psId: string }> {
+  return apiFetch<{ ok: boolean; psId: string }>('/api/admin/problem-statements', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateProblemStatement(
+  id: number,
+  input: ProblemStatementInput
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/problem-statements/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function toggleProblemStatementStatus(
+  id: number,
+  status: ProblemStatementStatus
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/problem-statements/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function bulkPublishProblemStatements(
+  ids: number[]
+): Promise<{ ok: boolean; publishedCount: number; psIds: string[] }> {
+  return apiFetch<{ ok: boolean; publishedCount: number; psIds: string[] }>(
+    '/api/admin/problem-statements/bulk-publish',
+    {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }
+  );
+}
+
+export async function deleteProblemStatement(id: number): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/problem-statements/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export interface TeamMemberRecord {
+  id: number;
+  teamId: string;
+  fullName: string;
+  rollNumber: string;
+  email: string;
+  phone: string;
+  department: string;
+  roleInTeam: string;
+  createdAt: string;
+}
+
+export interface ProjectSubmissionRecord {
+  id: number;
+  teamId: string;
+  psId: string;
+  psTitle: string;
+  proposedSolution: string;
+  pdfFilename: string;
+  pdfSize: number;
+  hasPdf: boolean;
+  submittedAt: string;
+  updatedAt: string;
+}
+
+export interface TeamProfileResponse {
+  team: RegisteredTeam;
+  members: TeamMemberRecord[];
+  submission: ProjectSubmissionRecord | null;
+}
+
+export interface TeamMemberInput {
+  fullName: string;
+  rollNumber: string;
+  email: string;
+  phone: string;
+  department: string;
+  roleInTeam: string;
+}
+
+export async function fetchTeamProfile(): Promise<TeamProfileResponse> {
+  return apiFetch<TeamProfileResponse>('/api/team/profile');
+}
+
+export async function addTeamMember(input: TeamMemberInput): Promise<void> {
+  await apiFetch<{ ok: boolean }>('/api/team/members', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateTeamMember(
+  memberId: number,
+  input: TeamMemberInput
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/team/members/${memberId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteTeamMember(memberId: number): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/team/members/${memberId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function saveProjectSubmission(input: {
+  psId: string;
+  proposedSolution: string;
+  pdfFilename?: string;
+  pdfData?: string;
+}): Promise<{ ok: boolean; updatedAt: string }> {
+  return apiFetch<{ ok: boolean; updatedAt: string }>('/api/team/submission', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchSubmissionPdfBlob(teamId?: string): Promise<Blob> {
+  const token = getAuthToken();
+  const qs = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
+  const res = await fetch(`/api/team/submission/pdf${qs}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error('Unable to load uploaded PDF.');
+  }
+  return res.blob();
+}
+
+export interface TeamDetailsResponse {
+  team: RegisteredTeam;
+  members: TeamMemberRecord[];
+  submission: ProjectSubmissionRecord | null;
+  problemStatement: ProblemStatementRecord | null;
+}
+
+export async function fetchTeamDetails(teamId: string): Promise<TeamDetailsResponse> {
+  return apiFetch<TeamDetailsResponse>(`/api/teams/${encodeURIComponent(teamId)}/details`);
+}
+
+export interface AcademicOption {
+  id: number;
+  kind: 'COURSE' | 'DEPARTMENT' | 'TEAM_ROLE';
+  value: string;
+}
+
+export async function fetchRegistrationOptions(): Promise<{
+  courses: AcademicOption[];
+  departments: AcademicOption[];
+  teamRoles?: AcademicOption[];
+}> {
+  return apiFetch<{
+    courses: AcademicOption[];
+    departments: AcademicOption[];
+    teamRoles?: AcademicOption[];
+  }>('/api/registration-options');
+}
+
+export async function createRegistrationOption(
+  kind: 'COURSE' | 'DEPARTMENT' | 'TEAM_ROLE',
+  value: string
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>('/api/admin/registration-options', {
+    method: 'POST',
+    body: JSON.stringify({ kind, value }),
+  });
+}
+
+export async function updateRegistrationOption(id: number, value: string): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/registration-options/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ value }),
+  });
+}
+
+export async function deleteRegistrationOption(id: number): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/registration-options/${id}`, {
+    method: 'DELETE',
+  });
+}
