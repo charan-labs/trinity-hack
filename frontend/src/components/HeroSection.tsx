@@ -168,31 +168,34 @@ export const HeroSection: React.FC = () => {
                 </a>
               </div>
 
-              <div className="inline-flex flex-wrap items-center gap-3 pl-4 pr-2 py-2 rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-xs">
-                <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#171412]">
+              <div className="inline-flex flex-wrap items-center gap-3.5 px-4 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#E4DDD0] shadow-2xs">
+                <span className="inline-flex items-center gap-2 text-xs font-medium text-[#635B52]">
                   <span className="w-2 h-2 rounded-full bg-[#2A6F5B]" />
-                  New Team Leader?
+                  <span>
+                    <strong className="font-semibold text-[#171412]">New Team Leader?</strong>{' '}
+                    Create your squad
+                  </span>
                 </span>
                 <a
                   href="#register"
-                  className="group inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-bold transition-all"
+                  className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E9F3EF] hover:bg-[#2A6F5B] text-[#215747] hover:text-[#FFFDF9] border border-[#CBE2D8] hover:border-[#2A6F5B] text-xs font-bold transition-all"
                 >
                   Register Your Team
-                  <CustomArrowRight className="w-3.5 h-3.5 text-[#E85D3F] group-hover:text-[#FFFDF9] transition-colors" />
+                  <CustomArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                 </a>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs font-medium text-[#635B52]">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#2A6F5B]" />
+              <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-medium text-[#635B52]">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/85 border border-[#E4DDD0]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B]" />
                   3&ndash;6 Member Teams
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#2A6F5B]" />
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/85 border border-[#E4DDD0]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B]" />
                   100-Mark Jury Rubric
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#2A6F5B]" />
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/85 border border-[#E4DDD0]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B]" />
                   NAAC B++ &bull; Code: TCEK
                 </span>
               </div>
@@ -200,7 +203,7 @@ export const HeroSection: React.FC = () => {
 
             {/* Right: Clickable Cadence-Style Pulse Card */}
             <div className="lg:col-span-6">
-              <div className="paper-card rounded-3xl p-6 shadow-md space-y-5">
+              <div className="paper-card rounded-3xl p-6 shadow-lg shadow-[#171412]/5 space-y-5">
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="font-mono-code text-[11px] font-medium uppercase tracking-widest text-[#8C8275] block">
@@ -211,7 +214,7 @@ export const HeroSection: React.FC = () => {
                     </h2>
                   </div>
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[11px] font-semibold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#2A6F5B]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#2A6F5B] animate-pulse" />
                     Live
                   </span>
                 </div>
@@ -223,7 +226,7 @@ export const HeroSection: React.FC = () => {
                       <a
                         key={item.id}
                         href={style.href}
-                        className="group rounded-xl bg-[#FAF7F2] border border-[#EFE9DE] px-4 py-3 flex items-center justify-between gap-3 hover:border-[#CFC5B4] transition-colors"
+                        className="group rounded-xl bg-[#FAF7F2] hover:bg-[#FFFDF9] border border-[#EFE9DE] px-4 py-3 flex items-center justify-between gap-3 hover:border-[#CFC5B4] hover:shadow-2xs transition-all"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <span className="font-mono-code text-[11px] font-medium text-[#8C8275] shrink-0 w-20">
