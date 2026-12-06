@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Navbar } from './components/Navbar';
+import { CustomCursor } from './components/CustomCursor';
 import { HeroSection } from './components/HeroSection';
 import { ProcessFlowPage } from './components/ProcessFlowPage';
 import { ThemesPage } from './components/ThemesPage';
@@ -105,6 +106,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F9F6F0] text-[#171412]">
+      <CustomCursor />
       <Navbar activePage={activePage} onNavigate={navigateTo} />
       <main className="flex-1">{renderPage()}</main>
       <Footer />
