@@ -7,7 +7,6 @@ const HACKATHON_LINKS = [
   { label: 'Process Flow', href: '#process-flow' },
   { label: 'Themes', href: '#themes' },
   { label: 'Problem Statements', href: '#problems' },
-  { label: 'Past Editions', href: '#past-editions' },
   { label: 'Roadmap', href: '#implementation' },
   { label: 'FAQs', href: '#faqs' },
 ];

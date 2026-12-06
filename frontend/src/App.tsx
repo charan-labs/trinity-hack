@@ -5,7 +5,6 @@ import { HeroSection } from './components/HeroSection';
 import { ProcessFlowPage } from './components/ProcessFlowPage';
 import { ThemesPage } from './components/ThemesPage';
 import { TeamSection } from './components/TeamSection';
-import { PastEditionsPage } from './components/PastEditionsPage';
 import { InstituteGuidelinesPage } from './components/InstituteGuidelinesPage';
 import { IdeaPptPage } from './components/IdeaPptPage';
 import { ProblemStatementsSection } from './components/ProblemStatementsSection';
@@ -25,7 +24,6 @@ const VALID_PAGES = new Set([
   'process-flow',
   'themes',
   'team',
-  'past-editions',
   'guidelines',
   'guidelines-institutes',
   'guidelines-ppt',
@@ -114,8 +112,6 @@ export const App: React.FC = () => {
         return <ThemesPage onSelectTheme={setSelectedTheme} />;
       case 'team':
         return <TeamSection />;
-      case 'past-editions':
-        return <PastEditionsPage />;
       case 'guidelines-institutes':
       case 'guidelines':
         return <InstituteGuidelinesPage />;

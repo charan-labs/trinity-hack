@@ -11,7 +11,6 @@ const ABOUT_DROPDOWN_ITEMS = [
   { id: 'process-flow', label: 'Process Flow', href: '#process-flow', desc: '5-stage SIH pipeline' },
   { id: 'themes', label: 'Themes', href: '#themes', desc: '8 innovation verticals' },
   { id: 'team', label: 'Implementation Team', href: '#team', desc: 'Organizers & committee' },
-  { id: 'past-editions', label: 'Past Editions', href: '#past-editions', desc: '2023–2025 SIH wins' },
 ];
 
 const ABOUT_PAGE_IDS = new Set(ABOUT_DROPDOWN_ITEMS.map((item) => item.id));
