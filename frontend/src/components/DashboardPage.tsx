@@ -16,6 +16,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  MessageSquare,
   Plus,
   RefreshCw,
   Search,
@@ -44,11 +45,13 @@ import {
   createProblemStatement,
   createRegistrationOption,
   deleteAdminUser,
+  deleteInquiry,
   deleteOfficialGuidelines,
   deleteOfficialIdeaPpt,
   deleteProblemStatement,
   deleteRegistrationOption,
   fetchAdminProblemStatements,
+  fetchAdminInquiries,
   fetchAdminUsers,
   fetchAuditLogs,
   fetchCurrentUser,
@@ -58,6 +61,7 @@ import {
   fetchRegistrationOptions,
   fetchSiteContent,
   fetchTeams,
+  InquiryRecord,
   OfficialIdeaPptInfo,
   ProblemStatementCategory,
   ProblemStatementInput,
@@ -68,13 +72,23 @@ import {
   toggleProblemStatementStatus,
   updateAdminUser,
   updateAdminUserRole,
+  updateInquiryStatus,
   updateProblemStatement,
   updateRegistrationOption,
   uploadOfficialGuidelines,
   uploadOfficialIdeaPpt,
 } from '../lib/api';
 
-type DashboardTab = 'teams' | 'problems' | 'options' | 'pptx' | 'spocs' | 'team' | 'admins' | 'audit';
+type DashboardTab =
+  | 'teams'
+  | 'problems'
+  | 'options'
+  | 'pptx'
+  | 'spocs'
+  | 'team'
+  | 'inquiries'
+  | 'admins'
+  | 'audit';
 
 const EMPTY_TEAM_FORM: Omit<TeamMember, 'id'> = {
   name: '',
@@ -134,6 +148,10 @@ export const DashboardPage: React.FC = () => {
 
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [inquiriesList, setInquiriesList] = useState<InquiryRecord[]>([]);
+  const [inquirySearch, setInquirySearch] = useState('');
+  const [inquiryStatusFilter, setInquiryStatusFilter] = useState<'ALL' | 'OPEN' | 'RESOLVED'>('ALL');
+  const [viewingInquiry, setViewingInquiry] = useState<InquiryRecord | null>(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [editingAdminId, setEditingAdminId] = useState<number | null>(null);
   const [adminModalError, setAdminModalError] = useState<string | null>(null);
@@ -317,8 +335,9 @@ export const DashboardPage: React.FC = () => {
         me.role === 'CO-ORDINATOR' ||
         me.role === 'SPOC'
       ) {
-        const [users] = await Promise.all([
+        const [users, inquiries] = await Promise.all([
           fetchAdminUsers(),
+          fetchAdminInquiries().catch(() => [] as InquiryRecord[]),
           loadProblemStatements(),
           loadRegistrationOptions(),
           loadIdeaPptInfo(),
@@ -326,6 +345,7 @@ export const DashboardPage: React.FC = () => {
           loadImplTeam(),
         ]);
         setAdminUsers(users);
+        setInquiriesList(inquiries);
       } else if (me.role === 'OPERATOR') {
         await loadProblemStatements();
       }
@@ -393,7 +413,8 @@ export const DashboardPage: React.FC = () => {
         activeTab === 'options' ||
         activeTab === 'pptx' ||
         activeTab === 'spocs' ||
-        activeTab === 'team') &&
+        activeTab === 'team' ||
+        activeTab === 'inquiries') &&
       !canViewExtendedModules
     ) {
       setActiveTab('teams');
@@ -747,6 +768,10 @@ export const DashboardPage: React.FC = () => {
     team: {
       title: 'Implementation Team',
       subtitle: 'Add, update, or delete Core Organizers & Technical Committee members on the landing page.',
+    },
+    inquiries: {
+      title: 'Contact Inquiries',
+      subtitle: 'View and manage inquiries submitted via the "Send an Inquiry" form on the landing page.',
     },
     admins: {
       title: 'Co-ordinators & RBAC',
@@ -1123,6 +1148,30 @@ export const DashboardPage: React.FC = () => {
                   </span>
                   <span className="font-mono-code text-[10px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
                     {implTeamList.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('inquiries')}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                    activeTab === 'inquiries'
+                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <MessageSquare className={`w-4 h-4 ${activeTab === 'inquiries' ? 'text-[#E85D3F]' : ''}`} />
+                    Inquiries
+                  </span>
+                  <span
+                    className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                      inquiriesList.some((i) => i.status === 'OPEN')
+                        ? 'bg-[#FCEEE9] text-[#B83B20]'
+                        : 'bg-[#EFE9DE] text-[#635B52]'
+                    }`}
+                  >
+                    {inquiriesList.length}
                   </span>
                 </button>
               </>
@@ -2739,6 +2788,232 @@ export const DashboardPage: React.FC = () => {
             );
           })()}
 
+          {/* TAB: CONTACT INQUIRIES */}
+          {activeTab === 'inquiries' && canViewExtendedModules && (() => {
+            const q = inquirySearch.trim().toLowerCase();
+            const filteredInquiries = inquiriesList.filter((inq) => {
+              const matchesStatus =
+                inquiryStatusFilter === 'ALL' || inq.status === inquiryStatusFilter;
+              const matchesQuery =
+                !q ||
+                inq.ticketId.toLowerCase().includes(q) ||
+                inq.name.toLowerCase().includes(q) ||
+                inq.email.toLowerCase().includes(q) ||
+                inq.topic.toLowerCase().includes(q) ||
+                inq.message.toLowerCase().includes(q);
+              return matchesStatus && matchesQuery;
+            });
+
+            return (
+              <div className="space-y-4">
+                {/* Summary Cards */}
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="paper-card rounded-2xl p-4 flex items-center justify-between">
+                    <div>
+                      <div className="font-mono-code text-[11px] uppercase tracking-wider text-[#635B52]">
+                        Total Inquiries
+                      </div>
+                      <div className="font-display text-2xl font-bold text-[#171412] mt-0.5">
+                        {inquiriesList.length}
+                      </div>
+                    </div>
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#171412]" />
+                  </div>
+                  <div className="paper-card rounded-2xl p-4 flex items-center justify-between">
+                    <div>
+                      <div className="font-mono-code text-[11px] uppercase tracking-wider text-[#635B52]">
+                        Open
+                      </div>
+                      <div className="font-display text-2xl font-bold text-[#E85D3F] mt-0.5">
+                        {inquiriesList.filter((i) => i.status === 'OPEN').length}
+                      </div>
+                    </div>
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#E85D3F]" />
+                  </div>
+                  <div className="paper-card rounded-2xl p-4 flex items-center justify-between">
+                    <div>
+                      <div className="font-mono-code text-[11px] uppercase tracking-wider text-[#635B52]">
+                        Resolved
+                      </div>
+                      <div className="font-display text-2xl font-bold text-[#2A6F5B] mt-0.5">
+                        {inquiriesList.filter((i) => i.status === 'RESOLVED').length}
+                      </div>
+                    </div>
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#2A6F5B]" />
+                  </div>
+                </div>
+
+                {/* Toolbar */}
+                <div className="paper-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="font-display font-bold text-base text-[#171412]">
+                      Submitted Inquiries
+                    </h3>
+                    <span className="font-mono-code text-[11px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                      {filteredInquiries.length} of {inquiriesList.length}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 sm:w-60">
+                      <Search className="w-3.5 h-3.5 text-[#8C8275] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={inquirySearch}
+                        onChange={(e) => setInquirySearch(e.target.value)}
+                        placeholder="Search ticket, name, topic..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                      />
+                    </div>
+                    <div className="inline-flex rounded-full bg-[#FAF7F2] border border-[#E4DDD0] p-0.5">
+                      {(['ALL', 'OPEN', 'RESOLVED'] as const).map((status) => (
+                        <button
+                          key={status}
+                          type="button"
+                          onClick={() => setInquiryStatusFilter(status)}
+                          className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                            inquiryStatusFilter === status
+                              ? 'bg-[#171412] text-[#FFFDF9]'
+                              : 'text-[#635B52] hover:text-[#171412]'
+                          }`}
+                        >
+                          {status}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Table */}
+                <div className="paper-card rounded-2xl overflow-hidden">
+                  {filteredInquiries.length === 0 ? (
+                    <div className="p-10 text-center text-sm text-[#635B52]">
+                      No inquiries submitted yet.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#FAF7F2] border-b border-[#EFE9DE] font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275]">
+                            <th className="py-3.5 px-4">Ticket ID</th>
+                            <th className="py-3.5 px-4">Sender</th>
+                            <th className="py-3.5 px-4">Topic</th>
+                            <th className="py-3.5 px-4">Message</th>
+                            <th className="py-3.5 px-4">Status</th>
+                            <th className="py-3.5 px-4">Date</th>
+                            <th className="py-3.5 px-4 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EFE9DE] text-xs">
+                          {filteredInquiries.map((inq) => (
+                            <tr
+                              key={inq.id}
+                              className="hover:bg-[#FAF7F2]/80 transition-colors align-top"
+                            >
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span className="font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2 py-0.5 rounded-md">
+                                  {inq.ticketId}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="font-display font-bold text-sm text-[#171412]">
+                                  {inq.name}
+                                </div>
+                                <div className="text-[11px] text-[#2B59C3] font-medium">
+                                  {inq.email}
+                                </div>
+                                <div className="text-[10px] text-[#8C8275] mt-0.5">
+                                  {inq.senderRole}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 font-semibold text-[#171412] whitespace-nowrap">
+                                {inq.topic}
+                              </td>
+                              <td className="py-3.5 px-4 text-[#635B52] max-w-xs">
+                                <p className="line-clamp-2 leading-relaxed">{inq.message}</p>
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span
+                                  className={`font-mono-code text-[10px] font-bold px-2.5 py-1 rounded-full border ${
+                                    inq.status === 'RESOLVED'
+                                      ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                      : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                  }`}
+                                >
+                                  {inq.status}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 font-mono-code text-[#8C8275] whitespace-nowrap">
+                                {new Date(inq.createdAt).toLocaleDateString('en-IN')}
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingInquiry(inq)}
+                                    className="p-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#171412] text-[#171412] cursor-pointer"
+                                    title="View full inquiry"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                  {canManageTeams && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          const nextStatus =
+                                            inq.status === 'OPEN' ? 'RESOLVED' : 'OPEN';
+                                          await updateInquiryStatus(inq.id, nextStatus);
+                                          setInquiriesList((prev) =>
+                                            prev.map((item) =>
+                                              item.id === inq.id
+                                                ? { ...item, status: nextStatus }
+                                                : item
+                                            )
+                                          );
+                                          setActionMsg(
+                                            `Marked ${inq.ticketId} as ${nextStatus}.`
+                                          );
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#2A6F5B] text-[11px] font-semibold text-[#171412] cursor-pointer"
+                                      >
+                                        {inq.status === 'OPEN' ? 'Resolve' : 'Reopen'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDeleteTarget({
+                                            title: `Delete Inquiry ${inq.ticketId}?`,
+                                            description: `This will permanently delete the inquiry from ${inq.name}.`,
+                                            onConfirm: async () => {
+                                              await deleteInquiry(inq.id);
+                                              setInquiriesList((prev) =>
+                                                prev.filter((item) => item.id !== inq.id)
+                                              );
+                                              setActionMsg(`Deleted inquiry ${inq.ticketId}.`);
+                                            },
+                                          })
+                                        }
+                                        className="p-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-[#B83B20] cursor-pointer"
+                                        title="Delete inquiry"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* TAB 2: DEVELOPER RBAC & ADMIN MANAGEMENT */}
           {activeTab === 'admins' && canViewExtendedModules && (() => {
             const q = adminSearch.trim().toLowerCase();
@@ -3031,6 +3306,97 @@ export const DashboardPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* View Inquiry Modal */}
+      {viewingInquiry && (
+        <div
+          className="fixed inset-0 z-50 bg-[#171412]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setViewingInquiry(null)}
+        >
+          <div
+            className="bg-[#FFFDF9] text-[#171412] rounded-3xl max-w-xl w-full border border-[#DFD7C8] shadow-2xl overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-[#EFE9DE] bg-[#FAF7F2]/60 flex items-center justify-between gap-4">
+              <div>
+                <span className="font-mono-code text-[11px] font-bold text-[#B83B20]">
+                  {viewingInquiry.ticketId} • {viewingInquiry.topic}
+                </span>
+                <h2 className="font-display text-lg font-bold text-[#171412] mt-0.5">
+                  {viewingInquiry.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingInquiry(null)}
+                className="p-2 rounded-xl text-[#8C8275] hover:text-[#171412] hover:bg-[#EFE9DE]/70 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#FAF7F2] border border-[#E4DDD0] rounded-2xl p-4">
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">Email</div>
+                  <a
+                    href={`mailto:${viewingInquiry.email}`}
+                    className="font-semibold text-[#2B59C3] hover:underline"
+                  >
+                    {viewingInquiry.email}
+                  </a>
+                </div>
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">Role</div>
+                  <div className="font-semibold text-[#171412]">{viewingInquiry.senderRole}</div>
+                </div>
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">Status</div>
+                  <div className="font-mono-code font-bold text-[#171412]">
+                    {viewingInquiry.status}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">Submitted</div>
+                  <div className="text-[#635B52]">
+                    {new Date(viewingInquiry.createdAt).toLocaleString('en-IN')}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="font-mono-code text-[10px] uppercase text-[#8C8275] mb-1.5">
+                  Message
+                </div>
+                <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 text-sm text-[#171412] whitespace-pre-wrap leading-relaxed">
+                  {viewingInquiry.message}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-[#EFE9DE] bg-[#FAF7F2]/60 flex items-center justify-end gap-2.5">
+              <a
+                href={`mailto:${viewingInquiry.email}?subject=${encodeURIComponent(
+                  `Re: [${viewingInquiry.ticketId}] ${viewingInquiry.topic}`
+                )}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Reply via Email
+              </a>
+              <button
+                type="button"
+                onClick={() => setViewingInquiry(null)}
+                className="px-4 py-2 rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#635B52] hover:text-[#171412] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create / Edit Authorized Account Modal */}
       {adminModalOpen && (

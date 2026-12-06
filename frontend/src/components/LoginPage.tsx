@@ -244,14 +244,17 @@ export const LoginPage: React.FC = () => {
             </form>
           )}
 
-          <div className="pt-4 border-t border-[#EFE9DE] text-center text-xs text-[#635B52] space-y-1.5">
-            <div>
-              New Team Leader?{' '}
-              <a href="#register" className="font-semibold text-[#E85D3F] hover:underline">
-                Register your team &rarr;
+          <div className="pt-4 border-t border-[#EFE9DE] space-y-3 text-xs text-[#635B52]">
+            <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[#171412]">New Team Leader?</span>
+              <a
+                href="#register"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-bold shadow-xs transition-colors"
+              >
+                Register Your Team &rarr;
               </a>
             </div>
-            <div>
+            <div className="text-center">
               Need roster verification?{' '}
               <a href="#spoc" className="font-semibold text-[#B83B20] hover:underline">
                 Contact Know Your SPOC &rarr;

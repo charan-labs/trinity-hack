@@ -194,6 +194,17 @@ export async function ensureSchema(): Promise<void> {
       updated_by_email TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS inquiries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      sender_role TEXT NOT NULL DEFAULT 'Student Participant / Team Leader',
+      topic TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'OPEN',
+      created_at TEXT NOT NULL
+    )`,
     `CREATE TRIGGER IF NOT EXISTS prevent_ps_id_update
      BEFORE UPDATE OF ps_id ON problem_statements
      FOR EACH ROW

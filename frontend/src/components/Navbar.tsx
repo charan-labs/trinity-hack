@@ -294,10 +294,14 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate }) => {
             <a
               href="#login"
               onClick={(e) => handleLinkClick(e, 'login')}
-              className="group hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#2C2622] text-[#FFFDF9] text-[13px] font-semibold transition-colors shadow-xs"
+              className={`group inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-semibold transition-all shadow-xs ${
+                activePage === 'login'
+                  ? 'bg-[#171412] text-[#FFFDF9]'
+                  : 'bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] shadow-[#E85D3F]/20'
+              }`}
             >
               Login
-              <CustomDiagonalArrow className="w-3.5 h-3.5 text-[#E85D3F]" />
+              <CustomDiagonalArrow className="w-3.5 h-3.5 text-[#FFFDF9]" />
             </a>
 
             <button

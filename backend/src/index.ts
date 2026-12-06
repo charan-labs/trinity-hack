@@ -2811,6 +2811,114 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
+    // Public: Submit "Send an Inquiry" form from Contact section
+    if (req.method === 'POST' && pathname === '/api/public/inquiries') {
+      const body = await readBody(req);
+      const name = requireString(body.name, 'Full Name', { min: 2, max: 120 });
+      const email = requireEmail(body.email, 'Institutional Email');
+      const senderRole = optionalString(body.role, 'Role', { max: 80 }) || 'Student Participant / Team Leader';
+      const topic = requireString(body.topic, 'Inquiry Topic', { min: 2, max: 100 });
+      const message = requireString(body.message, 'Message', { min: 5, max: 3000 });
+
+      const now = new Date().toISOString();
+      const randomRef = Math.floor(1000 + Math.random() * 9000);
+      const ticketId = `TCEK-2026-${randomRef}`;
+
+      await dbExecute([
+        {
+          sql: `INSERT INTO inquiries (ticket_id, name, email, sender_role, topic, message, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)`,
+          args: [
+            { type: 'text', value: ticketId },
+            { type: 'text', value: name },
+            { type: 'text', value: email },
+            { type: 'text', value: senderRole },
+            { type: 'text', value: topic },
+            { type: 'text', value: message },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      sendJson(res, 201, { ok: true, ticketId, createdAt: now });
+      return;
+    }
+
+    // Admin/SPOC: List inquiries
+    if (req.method === 'GET' && pathname === '/api/admin/inquiries') {
+      const actor = await authenticateRequest(req);
+      if (!actor || !canViewCoordinators(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+
+      const resDb = await dbExecute([
+        `SELECT id, ticket_id, name, email, sender_role, topic, message, status, created_at
+         FROM inquiries ORDER BY id DESC LIMIT 200`,
+      ]);
+      const inquiries = mapRows(resDb[0]).map((r) => ({
+        id: Number(r.id),
+        ticketId: String(r.ticket_id),
+        name: String(r.name),
+        email: String(r.email),
+        senderRole: String(r.sender_role ?? ''),
+        topic: String(r.topic),
+        message: String(r.message),
+        status: String(r.status || 'OPEN') as 'OPEN' | 'RESOLVED',
+        createdAt: String(r.created_at),
+      }));
+      sendJson(res, 200, { inquiries });
+      return;
+    }
+
+    // Admin/Co-ordinator: Update inquiry status (OPEN / RESOLVED)
+    if (req.method === 'PATCH' && /^\/api\/admin\/inquiries\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
+        return;
+      }
+
+      const id = Number(pathname.split('/')[4]);
+      const body = await readBody(req);
+      const nextStatus = requireString(body.status, 'Status', { min: 4, max: 16 }).toUpperCase();
+      if (nextStatus !== 'OPEN' && nextStatus !== 'RESOLVED') {
+        sendJson(res, 400, { error: 'Status must be OPEN or RESOLVED.' });
+        return;
+      }
+
+      await dbExecute([
+        {
+          sql: `UPDATE inquiries SET status = ? WHERE id = ?`,
+          args: [
+            { type: 'text', value: nextStatus },
+            { type: 'integer', value: String(id) },
+          ],
+        },
+      ]);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Admin/Co-ordinator: Delete inquiry
+    if (req.method === 'DELETE' && /^\/api\/admin\/inquiries\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
+        return;
+      }
+
+      const id = Number(pathname.split('/')[4]);
+      await dbExecute([
+        {
+          sql: `DELETE FROM inquiries WHERE id = ?`,
+          args: [{ type: 'integer', value: String(id) }],
+        },
+      ]);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
     if (err instanceof HttpError) {

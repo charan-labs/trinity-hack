@@ -168,6 +168,19 @@ export const HeroSection: React.FC = () => {
                 </a>
               </div>
 
+              <div className="inline-flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs">
+                <span className="text-xs sm:text-sm font-medium text-[#635B52]">
+                  New Team Leader?
+                </span>
+                <a
+                  href="#register"
+                  className="group inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#FCEEE9] hover:bg-[#E85D3F] text-[#B83B20] hover:text-[#FFFDF9] border border-[#F3D2C9] hover:border-[#E85D3F] text-xs sm:text-sm font-bold transition-all"
+                >
+                  Register Your Team
+                  <CustomArrowRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
+
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs font-medium text-[#635B52]">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-[#2A6F5B]" />

@@ -635,3 +635,49 @@ export async function saveSiteContent(
     body: JSON.stringify({ key, content }),
   });
 }
+
+export interface InquiryRecord {
+  id: number;
+  ticketId: string;
+  name: string;
+  email: string;
+  senderRole: string;
+  topic: string;
+  message: string;
+  status: 'OPEN' | 'RESOLVED';
+  createdAt: string;
+}
+
+export async function submitPublicInquiry(input: {
+  name: string;
+  email: string;
+  role: string;
+  topic: string;
+  message: string;
+}): Promise<{ ok: boolean; ticketId: string; createdAt: string }> {
+  return apiFetch<{ ok: boolean; ticketId: string; createdAt: string }>('/api/public/inquiries', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchAdminInquiries(): Promise<InquiryRecord[]> {
+  const data = await apiFetch<{ inquiries: InquiryRecord[] }>('/api/admin/inquiries');
+  return Array.isArray(data.inquiries) ? data.inquiries : [];
+}
+
+export async function updateInquiryStatus(
+  id: number,
+  status: 'OPEN' | 'RESOLVED'
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/inquiries/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function deleteInquiry(id: number): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/inquiries/${id}`, {
+    method: 'DELETE',
+  });
+}

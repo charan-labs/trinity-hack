@@ -12,6 +12,8 @@ import {
   Send,
 } from 'lucide-react';
 import { INSTITUTION_INFO } from '../data/hackathonData';
+import { submitPublicInquiry } from '../lib/api';
+import { CustomSelect } from './CustomSelect';
 
 const INQUIRY_TOPICS = [
   'Team Registration',
@@ -29,6 +31,8 @@ export const ContactSection: React.FC = () => {
     message: '',
   });
   const [ticketId, setTicketId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const handleCopy = async (key: string, value: string) => {
@@ -41,20 +45,28 @@ export const ContactSection: React.FC = () => {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formState.name.trim() || !formState.email.trim() || !formState.message.trim()) {
       return;
     }
-    const randomRef = Math.floor(1000 + Math.random() * 9000);
-    setTicketId(`TCEK-2026-${randomRef}`);
-    setFormState({
-      name: '',
-      email: '',
-      role: 'Student Participant / Team Leader',
-      topic: INQUIRY_TOPICS[0],
-      message: '',
-    });
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await submitPublicInquiry(formState);
+      setTicketId(res.ticketId);
+      setFormState({
+        name: '',
+        email: '',
+        role: 'Student Participant / Team Leader',
+        topic: INQUIRY_TOPICS[0],
+        message: '',
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to submit inquiry.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -304,23 +316,32 @@ export const ContactSection: React.FC = () => {
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="contact-role"
-                      className="block text-xs font-semibold text-[#171412] mb-1.5"
-                    >
+                    <span className="block text-xs font-semibold text-[#171412] mb-1.5">
                       I am a
-                    </label>
-                    <select
-                      id="contact-role"
+                    </span>
+                    <CustomSelect
+                      ariaLabel="I am a"
                       value={formState.role}
-                      onChange={(e) => setFormState((s) => ({ ...s, role: e.target.value }))}
-                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                    >
-                      <option>Student Participant / Team Leader</option>
-                      <option>Faculty Coordinator / SPOC</option>
-                      <option>Jury Member / Industry Mentor</option>
-                      <option>Other Inquiry</option>
-                    </select>
+                      onChange={(val) => setFormState((s) => ({ ...s, role: val }))}
+                      options={[
+                        {
+                          value: 'Student Participant / Team Leader',
+                          label: 'Student Participant / Team Leader',
+                        },
+                        {
+                          value: 'Faculty Coordinator / SPOC',
+                          label: 'Faculty Coordinator / SPOC',
+                        },
+                        {
+                          value: 'Jury Member / Industry Mentor',
+                          label: 'Jury Member / Industry Mentor',
+                        },
+                        {
+                          value: 'Other Inquiry',
+                          label: 'Other Inquiry',
+                        },
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -343,12 +364,19 @@ export const ContactSection: React.FC = () => {
                     />
                   </div>
 
+                  {submitError && (
+                    <div className="rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] px-3.5 py-2.5 text-xs font-semibold text-[#B83B20]">
+                      {submitError}
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] font-semibold text-sm transition-colors cursor-pointer shadow-xs"
+                    disabled={submitting}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] disabled:opacity-60 text-[#FFFDF9] font-semibold text-sm transition-colors cursor-pointer shadow-xs"
                   >
                     <Send className="w-4 h-4" />
-                    Submit Inquiry
+                    {submitting ? 'Submitting...' : 'Submit Inquiry'}
                   </button>
                 </form>
               )}
