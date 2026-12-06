@@ -1,15 +1,34 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, Copy, Mail, MapPin, Phone, Search, UserCheck } from 'lucide-react';
 import { SPOC_DIRECTORY } from '../data/hackathonData';
+import { fetchSiteContent } from '../lib/api';
+import { SpocInfo } from '../types/hackathon';
 
 export const SpocSection: React.FC = () => {
+  const [spocs, setSpocs] = useState<SpocInfo[]>(SPOC_DIRECTORY);
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    void fetchSiteContent<SpocInfo[]>('SPOC_DIRECTORY')
+      .then((res) => {
+        if (active && res.found && Array.isArray(res.content)) {
+          setSpocs(res.content);
+        }
+      })
+      .catch(() => {
+        // Fallback to static SPOC_DIRECTORY
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const filteredSpocs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return SPOC_DIRECTORY;
-    return SPOC_DIRECTORY.filter(
+    if (!q) return spocs;
+    return spocs.filter(
       (s) =>
         s.name.toLowerCase().includes(q) ||
         s.institute.toLowerCase().includes(q) ||
@@ -17,7 +36,7 @@ export const SpocSection: React.FC = () => {
         s.city.toLowerCase().includes(q) ||
         s.sihCode.toLowerCase().includes(q)
     );
-  }, [query]);
+  }, [query, spocs]);
 
   const handleCopyEmail = async (id: string, email: string) => {
     try {
@@ -93,6 +112,11 @@ export const SpocSection: React.FC = () => {
               </div>
             </div>
           ))}
+          {filteredSpocs.length === 0 && (
+            <div className="md:col-span-2 paper-card rounded-2xl p-8 text-center text-sm text-[#635B52]">
+              No matching Institute SPOCs or Nodal Coordinators found.
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -159,6 +183,11 @@ export const SpocSection: React.FC = () => {
               </div>
             </div>
           ))}
+          {filteredSpocs.length === 0 && (
+            <div className="md:col-span-2 paper-card rounded-2xl p-8 text-center text-sm text-[#635B52]">
+              No matching Institute SPOCs or Nodal Coordinators found.
+            </div>
+          )}
         </div>
       </div>
     </section>

@@ -1,10 +1,18 @@
-export type UserRole = 'DEVELOPER' | 'ADMIN' | 'SPOC' | 'TEAM_LEADER' | 'USER';
+export type UserRole =
+  | 'DEVELOPER'
+  | 'CO-ORDINATOR'
+  | 'SPOC'
+  | 'TEAM_LEADER'
+  | 'OPERATOR';
 
 export interface AuthUser {
   id: number;
   name: string;
   email: string;
   role: UserRole;
+  mobileNumber?: string;
+  gender?: string;
+  department?: string;
   isProtected: boolean;
   status?: string;
   createdAt?: string;
@@ -154,7 +162,10 @@ export async function createAdminUser(input: {
   name: string;
   email: string;
   password: string;
-  role: 'ADMIN' | 'SPOC' | 'USER';
+  role: 'CO-ORDINATOR' | 'SPOC' | 'OPERATOR';
+  mobileNumber?: string;
+  gender?: string;
+  department?: string;
 }): Promise<void> {
   await apiFetch<{ ok: boolean }>('/api/admin/users', {
     method: 'POST',
@@ -162,9 +173,27 @@ export async function createAdminUser(input: {
   });
 }
 
+export async function updateAdminUser(
+  userId: number,
+  input: {
+    name: string;
+    email: string;
+    role: 'CO-ORDINATOR' | 'SPOC' | 'OPERATOR';
+    mobileNumber?: string;
+    gender?: string;
+    department?: string;
+    password?: string;
+  }
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(`/api/admin/users/${userId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
 export async function updateAdminUserRole(
   userId: number,
-  role: 'ADMIN' | 'SPOC' | 'USER'
+  role: 'CO-ORDINATOR' | 'SPOC' | 'OPERATOR'
 ): Promise<void> {
   await apiFetch<{ ok: boolean }>(`/api/admin/users/${userId}/role`, {
     method: 'PATCH',
@@ -581,8 +610,10 @@ export interface IdeaPptPageContent {
   }>;
 }
 
+import type { SpocInfo, TeamMember } from '../types/hackathon';
+
 export async function fetchSiteContent<T>(
-  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE'
+  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE' | 'SPOC_DIRECTORY' | 'IMPLEMENTATION_TEAM'
 ): Promise<{ found: boolean; content?: T; updatedAt?: string }> {
   return apiFetch<{ found: boolean; content?: T; updatedAt?: string }>(
     `/api/public/site-content?key=${key}`
@@ -590,8 +621,8 @@ export async function fetchSiteContent<T>(
 }
 
 export async function saveSiteContent(
-  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE',
-  content: GuidelinesPageContent | IdeaPptPageContent
+  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE' | 'SPOC_DIRECTORY' | 'IMPLEMENTATION_TEAM',
+  content: GuidelinesPageContent | IdeaPptPageContent | SpocInfo[] | TeamMember[]
 ): Promise<{ ok: boolean; updatedAt: string }> {
   return apiFetch<{ ok: boolean; updatedAt: string }>('/api/admin/site-content', {
     method: 'POST',

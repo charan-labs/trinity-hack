@@ -12,7 +12,10 @@ import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } fr
 import { seedProtectedDeveloper } from './seed.js';
 
 const PORT = Number(process.env.PORT || 4000);
-const ALLOWED_ADMIN_ROLES = new Set(['ADMIN', 'SPOC', 'USER']);
+const ALLOWED_ADMIN_ROLES = new Set(['CO-ORDINATOR', 'SPOC', 'OPERATOR']);
+function isAdminOrDev(role: string): boolean {
+  return role === 'DEVELOPER' || role === 'CO-ORDINATOR' || role === 'ADMIN';
+}
 const ALLOWED_PS_CATEGORIES = new Set(['Software', 'Hardware', 'Interdisciplinary']);
 const ALLOWED_PS_STATUSES = new Set(['DRAFT', 'PUBLISHED', 'ARCHIVED']);
 const PS_SORT_COLUMNS: Record<string, string> = {
@@ -285,7 +288,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
 
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN' && actor.role !== 'SPOC') {
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'CO-ORDINATOR' && actor.role !== 'ADMIN' && actor.role !== 'SPOC') {
         sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
         return;
       }
@@ -600,8 +603,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'DELETE' && pathname.startsWith('/api/teams/')) {
       const actor = await authenticateRequest(req);
-      if (!actor || (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN')) {
-        sendJson(res, 403, { error: 'Forbidden: Admin or Developer access required.' });
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
         return;
       }
       const teamId = decodeURIComponent(pathname.replace('/api/teams/', ''));
@@ -625,18 +628,21 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'GET' && pathname === '/api/admin/users') {
       const actor = await authenticateRequest(req);
-      if (!actor || (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN')) {
+      if (!actor || !isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden' });
         return;
       }
       const resUsers = await dbExecute([
-        'SELECT id, name, email, role, is_protected, status, created_at FROM users ORDER BY id ASC',
+        'SELECT id, name, email, role, mobile_number, gender, department, is_protected, status, created_at FROM users ORDER BY id ASC',
       ]);
       const users = mapRows(resUsers[0]).map((u) => ({
         id: Number(u.id),
         name: String(u.name),
         email: String(u.email),
         role: String(u.role),
+        mobileNumber: String(u.mobile_number ?? ''),
+        gender: String(u.gender ?? ''),
+        department: String(u.department ?? ''),
         isProtected: Number(u.is_protected) === 1,
         status: String(u.status),
         createdAt: String(u.created_at),
@@ -656,7 +662,10 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const name = String(body.name || '').trim();
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
-      const role = String(body.role || 'ADMIN').toUpperCase();
+      const role = String(body.role || 'CO-ORDINATOR').toUpperCase();
+      const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
+      const gender = String(body.gender || '').trim();
+      const department = String(body.department || '').trim();
 
       if (!name || !email || password.length < 8) {
         sendJson(res, 400, {
@@ -664,8 +673,12 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         });
         return;
       }
+      if (mobileNumber && !/^\d{10}$/.test(mobileNumber)) {
+        sendJson(res, 400, { error: 'Mobile number must be 10 digits.' });
+        return;
+      }
       if (!ALLOWED_ADMIN_ROLES.has(role)) {
-        sendJson(res, 400, { error: 'Role must be ADMIN, SPOC, or USER.' });
+        sendJson(res, 400, { error: 'Role must be CO-ORDINATOR, SPOC, or OPERATOR.' });
         return;
       }
 
@@ -674,13 +687,16 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
       await dbExecute([
         {
-          sql: `INSERT INTO users (name, email, password_hash, role, is_protected, status, created_at)
-                VALUES (?, ?, ?, ?, 0, 'ACTIVE', ?)`,
+          sql: `INSERT INTO users (name, email, password_hash, role, mobile_number, gender, department, is_protected, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?)`,
           args: [
             { type: 'text', value: name },
             { type: 'text', value: email },
             { type: 'text', value: passwordHash },
             { type: 'text', value: role },
+            { type: 'text', value: mobileNumber },
+            { type: 'text', value: gender },
+            { type: 'text', value: department },
             { type: 'text', value: now },
           ],
         },
@@ -696,6 +712,132 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       });
 
       sendJson(res, 201, { ok: true });
+      return;
+    }
+
+    if (req.method === 'PATCH' && /^\/api\/admin\/users\/\d+$/.test(pathname)) {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'DEVELOPER') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can update accounts.' });
+        return;
+      }
+
+      const targetId = Number(pathname.split('/')[4]);
+      const targetRes = await dbExecute([
+        {
+          sql: 'SELECT id, email, role, is_protected FROM users WHERE id = ?',
+          args: [{ type: 'integer', value: String(targetId) }],
+        },
+      ]);
+      const target = mapRows(targetRes[0])[0];
+      if (!target) {
+        sendJson(res, 404, { error: 'User not found.' });
+        return;
+      }
+
+      if (Number(target.is_protected) === 1) {
+        await recordAuditLog({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'BLOCKED_PROTECTED_USER_UPDATE',
+          target: String(target.email),
+          details: 'Blocked attempt to modify protected DEVELOPER account.',
+        });
+        sendJson(res, 403, {
+          error: 'Protected DEVELOPER account cannot be modified.',
+        });
+        return;
+      }
+
+      const body = await readBody(req);
+      const name = String(body.name || '').trim();
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      const role = String(body.role || 'CO-ORDINATOR').toUpperCase();
+      const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
+      const gender = String(body.gender || '').trim();
+      const department = String(body.department || '').trim();
+
+      if (!name || !email) {
+        sendJson(res, 400, { error: 'Name and valid email are required.' });
+        return;
+      }
+      if (password && password.length < 8) {
+        sendJson(res, 400, { error: 'New password must be at least 8 characters.' });
+        return;
+      }
+      if (mobileNumber && !/^\d{10}$/.test(mobileNumber)) {
+        sendJson(res, 400, { error: 'Mobile number must be 10 digits.' });
+        return;
+      }
+      if (!ALLOWED_ADMIN_ROLES.has(role)) {
+        sendJson(res, 400, { error: 'Role must be CO-ORDINATOR, SPOC, or OPERATOR.' });
+        return;
+      }
+
+      const dupRes = await dbExecute([
+        {
+          sql: 'SELECT id FROM users WHERE LOWER(email) = ? AND id != ?',
+          args: [
+            { type: 'text', value: email },
+            { type: 'integer', value: String(targetId) },
+          ],
+        },
+      ]);
+      if (mapRows(dupRes[0]).length > 0) {
+        sendJson(res, 409, { error: 'Another account already uses this email.' });
+        return;
+      }
+
+      if (password) {
+        const passwordHash = hashPassword(password);
+        await dbExecute([
+          {
+            sql: `UPDATE users
+                  SET name = ?, email = ?, password_hash = ?, role = ?, mobile_number = ?, gender = ?, department = ?
+                  WHERE id = ?`,
+            args: [
+              { type: 'text', value: name },
+              { type: 'text', value: email },
+              { type: 'text', value: passwordHash },
+              { type: 'text', value: role },
+              { type: 'text', value: mobileNumber },
+              { type: 'text', value: gender },
+              { type: 'text', value: department },
+              { type: 'integer', value: String(targetId) },
+            ],
+          },
+        ]);
+      } else {
+        await dbExecute([
+          {
+            sql: `UPDATE users
+                  SET name = ?, email = ?, role = ?, mobile_number = ?, gender = ?, department = ?
+                  WHERE id = ?`,
+            args: [
+              { type: 'text', value: name },
+              { type: 'text', value: email },
+              { type: 'text', value: role },
+              { type: 'text', value: mobileNumber },
+              { type: 'text', value: gender },
+              { type: 'text', value: department },
+              { type: 'integer', value: String(targetId) },
+            ],
+          },
+        ]);
+      }
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPDATE_USER',
+        target: email,
+        details: `Updated user details and role (${role})${password ? ' + password reset' : ''}.`,
+      });
+
+      sendJson(res, 200, { ok: true });
       return;
     }
 
@@ -738,7 +880,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       if (!ALLOWED_ADMIN_ROLES.has(nextRole)) {
-        sendJson(res, 400, { error: 'Role must be ADMIN, SPOC, or USER.' });
+        sendJson(res, 400, { error: 'Role must be CO-ORDINATOR, SPOC, or OPERATOR.' });
         return;
       }
 
@@ -902,7 +1044,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage problem statements.' });
         return;
       }
@@ -1006,7 +1148,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
         return;
       }
@@ -1022,7 +1164,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can create problem statements.' });
         return;
       }
@@ -1087,7 +1229,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can publish problem statements.' });
         return;
       }
@@ -1166,7 +1308,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can edit problem statements.' });
         return;
       }
@@ -1241,7 +1383,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can change status.' });
         return;
       }
@@ -1326,7 +1468,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can delete problem statements.' });
         return;
       }
@@ -1783,7 +1925,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const targetTeamId =
         actor.role === 'TEAM_LEADER'
           ? actor.teamId
-          : actor.role === 'DEVELOPER' || actor.role === 'ADMIN' || actor.role === 'SPOC'
+          : isAdminOrDev(actor.role) || actor.role === 'SPOC'
           ? requestedTeamId
           : null;
 
@@ -1868,7 +2010,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can upload Idea PPT.' });
         return;
       }
@@ -1943,7 +2085,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can delete Idea PPT.' });
         return;
       }
@@ -2014,7 +2156,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can upload Guidelines.' });
         return;
       }
@@ -2089,7 +2231,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can delete Guidelines.' });
         return;
       }
@@ -2119,7 +2261,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const targetTeamId =
         actor.role === 'TEAM_LEADER'
           ? actor.teamId
-          : actor.role === 'DEVELOPER' || actor.role === 'ADMIN' || actor.role === 'SPOC'
+          : isAdminOrDev(actor.role) || actor.role === 'SPOC'
           ? requestedTeamId
           : null;
 
@@ -2218,8 +2360,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
       const requestedTeamId = decodeURIComponent(pathname.split('/')[3] || '').trim();
       const isAllowed =
-        actor.role === 'DEVELOPER' ||
-        actor.role === 'ADMIN' ||
+        isAdminOrDev(actor.role) ||
         actor.role === 'SPOC' ||
         (actor.role === 'TEAM_LEADER' && actor.teamId === requestedTeamId);
 
@@ -2354,7 +2495,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage options.' });
         return;
       }
@@ -2417,7 +2558,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage options.' });
         return;
       }
@@ -2487,7 +2628,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+      if (!isAdminOrDev(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can manage options.' });
         return;
       }
@@ -2525,10 +2666,15 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Public: Get customizable site content (Guidelines / Idea PPT text)
+    // Public: Get customizable site content (Guidelines / Idea PPT text / SPOC Directory / Implementation Team)
     if (req.method === 'GET' && pathname === '/api/public/site-content') {
       const key = (url.searchParams.get('key') || '').trim().toUpperCase();
-      if (key !== 'GUIDELINES_PAGE' && key !== 'IDEA_PPT_PAGE') {
+      if (
+        key !== 'GUIDELINES_PAGE' &&
+        key !== 'IDEA_PPT_PAGE' &&
+        key !== 'SPOC_DIRECTORY' &&
+        key !== 'IMPLEMENTATION_TEAM'
+      ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
       }
@@ -2551,25 +2697,35 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Admin/Developer: Save customizable site content (Guidelines / Idea PPT text)
+    // Admin/Developer: Save customizable site content (Guidelines / Idea PPT text / SPOC Directory / Implementation Team)
     if (req.method === 'POST' && pathname === '/api/admin/site-content') {
       const actor = await authenticateRequest(req);
       if (!actor) {
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
-        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can update page text.' });
+      if (!isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or CO-ORDINATOR can update page content.' });
         return;
       }
 
       const body = await readBody(req);
       const key = String(body.key ?? '').trim().toUpperCase();
-      if (key !== 'GUIDELINES_PAGE' && key !== 'IDEA_PPT_PAGE') {
+      if (
+        key !== 'GUIDELINES_PAGE' &&
+        key !== 'IDEA_PPT_PAGE' &&
+        key !== 'SPOC_DIRECTORY' &&
+        key !== 'IMPLEMENTATION_TEAM'
+      ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
       }
-      if (!body.content || typeof body.content !== 'object') {
+      if (key === 'SPOC_DIRECTORY' || key === 'IMPLEMENTATION_TEAM') {
+        if (!Array.isArray(body.content)) {
+          sendJson(res, 400, { error: 'Directory content must be an array.' });
+          return;
+        }
+      } else if (!body.content || typeof body.content !== 'object') {
         sendJson(res, 400, { error: 'Content object is required.' });
         return;
       }

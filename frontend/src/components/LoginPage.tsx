@@ -108,7 +108,7 @@ export const LoginPage: React.FC = () => {
                   : 'text-[#635B52] hover:text-[#171412]'
               }`}
             >
-              SPOC / Admin
+              SPOC / Co-ordinator
             </button>
           </div>
 
@@ -187,7 +187,7 @@ export const LoginPage: React.FC = () => {
                   htmlFor="login-email"
                   className="block text-xs font-semibold text-[#171412] mb-1.5"
                 >
-                  SPOC / Admin Email
+                  SPOC / Co-ordinator Email
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -236,7 +236,7 @@ export const LoginPage: React.FC = () => {
                   </>
                 ) : (
                   <>
-                    Sign In as SPOC / Admin
+                    Sign In as SPOC / Co-ordinator
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

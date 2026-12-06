@@ -88,7 +88,10 @@ export async function ensureSchema(): Promise<void> {
       name TEXT NOT NULL,
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'USER',
+      role TEXT NOT NULL DEFAULT 'OPERATOR',
+      mobile_number TEXT NOT NULL DEFAULT '',
+      gender TEXT NOT NULL DEFAULT '',
+      department TEXT NOT NULL DEFAULT '',
       is_protected INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'ACTIVE',
       created_at TEXT NOT NULL
@@ -263,6 +266,9 @@ export async function ensureSchema(): Promise<void> {
     `ALTER TABLE project_submissions ADD COLUMN pptx_filename TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE project_submissions ADD COLUMN pptx_data TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE project_submissions ADD COLUMN pptx_size INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE users ADD COLUMN mobile_number TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN gender TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN department TEXT NOT NULL DEFAULT ''`,
   ];
   for (const sql of psAlterColumns) {
     try {
@@ -273,6 +279,10 @@ export async function ensureSchema(): Promise<void> {
   }
 
   const optCountRes = await dbExecute([`SELECT COUNT(*) AS cnt FROM academic_options`]);
+  await dbExecute([
+    `UPDATE users SET role = 'CO-ORDINATOR' WHERE role = 'ADMIN'`,
+    `UPDATE users SET role = 'OPERATOR' WHERE role = 'USER'`,
+  ]);
   const optCount = Number(mapRows(optCountRes[0])[0]?.cnt ?? 0);
   if (optCount === 0) {
     const now = new Date().toISOString();

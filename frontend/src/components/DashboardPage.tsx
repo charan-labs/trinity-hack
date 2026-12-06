@@ -22,11 +22,13 @@ import {
   Send,
   Shield,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import { INSTITUTE_GUIDELINES, PPT_SLIDE_SPECS } from '../data/hackathonData';
+import { IMPLEMENTATION_TEAM, SPOC_DIRECTORY } from '../data/hackathonData';
+import { SpocInfo, TeamMember } from '../types/hackathon';
 import { AutocompleteInput } from './AutocompleteInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { CustomSelect } from './CustomSelect';
@@ -55,8 +57,6 @@ import {
   fetchRegistrationOptions,
   fetchSiteContent,
   fetchTeams,
-  GuidelinesPageContent,
-  IdeaPptPageContent,
   OfficialIdeaPptInfo,
   ProblemStatementCategory,
   ProblemStatementInput,
@@ -65,6 +65,7 @@ import {
   RegisteredTeam,
   saveSiteContent,
   toggleProblemStatementStatus,
+  updateAdminUser,
   updateAdminUserRole,
   updateProblemStatement,
   updateRegistrationOption,
@@ -72,7 +73,40 @@ import {
   uploadOfficialIdeaPpt,
 } from '../lib/api';
 
-type DashboardTab = 'teams' | 'problems' | 'options' | 'pptx' | 'admins' | 'audit';
+type DashboardTab = 'teams' | 'problems' | 'options' | 'pptx' | 'spocs' | 'team' | 'admins' | 'audit';
+
+const EMPTY_TEAM_FORM: Omit<TeamMember, 'id'> = {
+  name: '',
+  role: '',
+  designation: '',
+  department: '',
+  responsibilities: '',
+  email: '',
+  category: 'Leadership',
+  initials: '',
+};
+
+function computeInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter((p) => p && !/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)$/i.test(p));
+  if (parts.length === 0) return 'TM';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+const EMPTY_SPOC_FORM: Omit<SpocInfo, 'id'> = {
+  name: '',
+  designation: '',
+  institute: '',
+  department: '',
+  city: '',
+  email: '',
+  phone: '',
+  officeHours: '',
+  sihCode: '',
+};
 
 const EMPTY_PS_FORM: ProblemStatementInput = {
   psId: '',
@@ -99,11 +133,18 @@ export const DashboardPage: React.FC = () => {
 
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [editingAdminId, setEditingAdminId] = useState<number | null>(null);
+  const [adminModalError, setAdminModalError] = useState<string | null>(null);
+  const [savingAdmin, setSavingAdmin] = useState(false);
   const [newAdmin, setNewAdmin] = useState({
     name: '',
     email: '',
     password: '',
-    role: 'ADMIN' as 'ADMIN' | 'SPOC' | 'USER',
+    mobileNumber: '',
+    gender: 'Male',
+    department: '',
+    role: 'CO-ORDINATOR' as 'CO-ORDINATOR' | 'SPOC' | 'OPERATOR',
   });
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [adminSearch, setAdminSearch] = useState('');
@@ -148,57 +189,14 @@ export const DashboardPage: React.FC = () => {
   const [guidelinesInfo, setGuidelinesInfo] = useState<OfficialIdeaPptInfo>({ available: false });
   const [uploadingGuidelines, setUploadingGuidelines] = useState(false);
 
-  const [ideaPptContent, setIdeaPptContent] = useState<IdeaPptPageContent>({
-    title: 'Official Idea Presentation (PPT) Studio',
-    subtitle:
-      'Preview the mandatory 6-slide presentation format and download the official PowerPoint template for Round 1 screening.',
-    templateBadge: 'TRINITY HACK 2026 • Official Template',
-    slides: PPT_SLIDE_SPECS,
-    rules: [
-      { title: 'Max 6 Slides', desc: 'Keep your deck concise within the 6-slide presentation structure.' },
-      {
-        title: 'PDF Format ≤ 3 MB',
-        desc: 'Export as PDF (max 3 MB) before uploading to the TRINITY HACK Student Dashboard.',
-      },
-      {
-        title: 'PS ID on Slide 01',
-        desc: 'Clearly display your Problem Statement ID (e.g., TH2K26-PS-001).',
-      },
-    ],
-  });
-  const [savingIdeaPptText, setSavingIdeaPptText] = useState(false);
-
-  const [guidelinesContent, setGuidelinesContent] = useState<GuidelinesPageContent>({
-    title: 'Guidelines for Institutes & Universities',
-    subtitle:
-      'Official institutional eligibility, team composition, SPOC verification, and intellectual property compliance norms for TRINITY HACK 2026.',
-    normsBadge: 'TRINITY HACK 2.0',
-    quickStats: [
-      { value: '3–6 Members', label: 'Multidisciplinary Squad' },
-      { value: '100–150', label: 'Planning Team Base' },
-      { value: 'Top 20', label: '24h Offline Finalists' },
-      { value: '100 Marks', label: 'Calibrated Jury Rubric' },
-    ],
-    sections: INSTITUTE_GUIDELINES,
-  });
-  const [savingGuidelinesText, setSavingGuidelinesText] = useState(false);
-
   const loadIdeaPptInfo = useCallback(async () => {
     try {
-      const [ppt, guide, pptText, guideText] = await Promise.all([
+      const [ppt, guide] = await Promise.all([
         fetchOfficialIdeaPptInfo(),
         fetchOfficialGuidelinesInfo(),
-        fetchSiteContent<IdeaPptPageContent>('IDEA_PPT_PAGE').catch(() => ({ found: false })),
-        fetchSiteContent<GuidelinesPageContent>('GUIDELINES_PAGE').catch(() => ({ found: false })),
       ]);
       setIdeaPptInfo(ppt);
       setGuidelinesInfo(guide);
-      if ('content' in pptText && pptText.found && pptText.content) {
-        setIdeaPptContent(pptText.content);
-      }
-      if ('content' in guideText && guideText.found && guideText.content) {
-        setGuidelinesContent(guideText.content);
-      }
     } catch {
       // Ignore if backend not restarted yet
     }
@@ -209,6 +207,48 @@ export const DashboardPage: React.FC = () => {
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [deletingItem, setDeletingItem] = useState(false);
+
+  const [spocList, setSpocList] = useState<SpocInfo[]>(SPOC_DIRECTORY);
+  const [spocSearch, setSpocSearch] = useState('');
+  const [editingSpocId, setEditingSpocId] = useState<string | null>(null);
+  const [spocForm, setSpocForm] = useState<Omit<SpocInfo, 'id'>>(EMPTY_SPOC_FORM);
+  const [savingSpoc, setSavingSpoc] = useState(false);
+  const [spocModalOpen, setSpocModalOpen] = useState(false);
+  const [spocModalError, setSpocModalError] = useState<string | null>(null);
+
+  const [implTeamList, setImplTeamList] = useState<TeamMember[]>(IMPLEMENTATION_TEAM);
+  const [implTeamSearch, setImplTeamSearch] = useState('');
+  const [editingImplTeamId, setEditingImplTeamId] = useState<string | null>(null);
+  const [implTeamForm, setImplTeamForm] = useState<Omit<TeamMember, 'id'>>(EMPTY_TEAM_FORM);
+  const [savingImplTeam, setSavingImplTeam] = useState(false);
+  const [implTeamModalOpen, setImplTeamModalOpen] = useState(false);
+  const [implTeamModalError, setImplTeamModalError] = useState<string | null>(null);
+
+  const loadImplTeam = useCallback(async () => {
+    try {
+      const res = await fetchSiteContent<TeamMember[]>('IMPLEMENTATION_TEAM');
+      if (res.found && Array.isArray(res.content)) {
+        setImplTeamList(res.content);
+      } else {
+        setImplTeamList(IMPLEMENTATION_TEAM);
+      }
+    } catch {
+      // Fallback to static IMPLEMENTATION_TEAM
+    }
+  }, []);
+
+  const loadSpocs = useCallback(async () => {
+    try {
+      const res = await fetchSiteContent<SpocInfo[]>('SPOC_DIRECTORY');
+      if (res.found && Array.isArray(res.content)) {
+        setSpocList(res.content);
+      } else {
+        setSpocList(SPOC_DIRECTORY);
+      }
+    } catch {
+      // Fallback to static SPOC_DIRECTORY
+    }
+  }, []);
 
   const loadRegistrationOptions = useCallback(async () => {
     try {
@@ -271,12 +311,14 @@ export const DashboardPage: React.FC = () => {
       const teamList = await fetchTeams();
       setTeams(teamList);
 
-      if (me.role === 'DEVELOPER' || me.role === 'ADMIN') {
+      if (me.role === 'DEVELOPER' || me.role === 'CO-ORDINATOR') {
         const [users] = await Promise.all([
           fetchAdminUsers(),
           loadProblemStatements(),
           loadRegistrationOptions(),
           loadIdeaPptInfo(),
+          loadSpocs(),
+          loadImplTeam(),
         ]);
         setAdminUsers(users);
       }
@@ -296,7 +338,7 @@ export const DashboardPage: React.FC = () => {
   }, [loadAll]);
 
   useEffect(() => {
-    if (currentUser && (currentUser.role === 'DEVELOPER' || currentUser.role === 'ADMIN')) {
+    if (currentUser && (currentUser.role === 'DEVELOPER' || currentUser.role === 'CO-ORDINATOR')) {
       void loadProblemStatements();
     }
   }, [currentUser, loadProblemStatements]);
@@ -324,23 +366,275 @@ export const DashboardPage: React.FC = () => {
   }, [teams]);
 
   const isDeveloper = currentUser?.role === 'DEVELOPER';
-  const canManageTeams = currentUser?.role === 'DEVELOPER' || currentUser?.role === 'ADMIN';
+  const canManageTeams = currentUser?.role === 'DEVELOPER' || currentUser?.role === 'CO-ORDINATOR';
 
-  const handleCreateAdmin = async (e: React.FormEvent) => {
+  const openCreateAdminModal = () => {
+    setActionMsg(null);
+    setError(null);
+    setAdminModalError(null);
+    setEditingAdminId(null);
+    setShowAdminPassword(false);
+    setNewAdmin({
+      name: '',
+      email: '',
+      password: '',
+      mobileNumber: '',
+      gender: 'Male',
+      department: '',
+      role: 'CO-ORDINATOR',
+    });
+    setAdminModalOpen(true);
+  };
+
+  const handleEditAdmin = (user: AuthUser) => {
+    if (user.isProtected) return;
+    setActionMsg(null);
+    setError(null);
+    setAdminModalError(null);
+    setEditingAdminId(user.id);
+    setShowAdminPassword(false);
+    setNewAdmin({
+      name: user.name,
+      email: user.email,
+      password: '',
+      mobileNumber: user.mobileNumber || '',
+      gender: user.gender || 'Male',
+      department: user.department || '',
+      role:
+        user.role === 'CO-ORDINATOR' || user.role === 'SPOC' || user.role === 'OPERATOR'
+          ? user.role
+          : 'CO-ORDINATOR',
+    });
+    setAdminModalOpen(true);
+  };
+
+  const handleCancelAdminModal = () => {
+    setAdminModalOpen(false);
+    setEditingAdminId(null);
+    setAdminModalError(null);
+    setShowAdminPassword(false);
+  };
+
+  const handleSaveAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionMsg(null);
     setError(null);
+    setAdminModalError(null);
+    setSavingAdmin(true);
     try {
-      await createAdminUser(newAdmin);
-      setNewAdmin({ name: '', email: '', password: '', role: 'ADMIN' });
-      setActionMsg('Administrator account created.');
+      if (editingAdminId !== null) {
+        await updateAdminUser(editingAdminId, {
+          name: newAdmin.name,
+          email: newAdmin.email,
+          role: newAdmin.role,
+          mobileNumber: newAdmin.mobileNumber,
+          gender: newAdmin.gender,
+          department: newAdmin.department,
+          ...(newAdmin.password.trim() ? { password: newAdmin.password } : {}),
+        });
+        setActionMsg(`Updated account "${newAdmin.name}".`);
+      } else {
+        await createAdminUser(newAdmin);
+        setActionMsg('Co-ordinator / SPOC account created.');
+      }
+      setNewAdmin({
+        name: '',
+        email: '',
+        password: '',
+        mobileNumber: '',
+        gender: 'Male',
+        department: '',
+        role: 'CO-ORDINATOR',
+      });
+      setEditingAdminId(null);
+      setAdminModalOpen(false);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create user.');
+      setAdminModalError(err instanceof Error ? err.message : 'Failed to save account.');
+    } finally {
+      setSavingAdmin(false);
     }
   };
 
-  const handleRoleChange = async (userId: number, role: 'ADMIN' | 'SPOC' | 'USER') => {
+  const openCreateSpocModal = () => {
+    setActionMsg(null);
+    setError(null);
+    setSpocModalError(null);
+    setEditingSpocId(null);
+    setSpocForm(EMPTY_SPOC_FORM);
+    setSpocModalOpen(true);
+  };
+
+  const handleSaveSpoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionMsg(null);
+    setError(null);
+    setSpocModalError(null);
+    const trimmed: Omit<SpocInfo, 'id'> = {
+      name: spocForm.name.trim(),
+      designation: spocForm.designation.trim(),
+      institute: spocForm.institute.trim(),
+      department: spocForm.department.trim(),
+      city: spocForm.city.trim(),
+      email: spocForm.email.trim(),
+      phone: spocForm.phone.trim(),
+      officeHours: spocForm.officeHours.trim(),
+      sihCode: spocForm.sihCode.trim(),
+    };
+    if (!trimmed.name || !trimmed.designation || !trimmed.institute || !trimmed.email || !trimmed.phone) {
+      setSpocModalError('Name, designation, institute, email, and phone are required.');
+      return;
+    }
+
+    setSavingSpoc(true);
+    try {
+      const nextList: SpocInfo[] = editingSpocId
+        ? spocList.map((item) => (item.id === editingSpocId ? { ...trimmed, id: editingSpocId } : item))
+        : [...spocList, { ...trimmed, id: `spoc-${Date.now()}` }];
+
+      await saveSiteContent('SPOC_DIRECTORY', nextList);
+      setSpocList(nextList);
+      setEditingSpocId(null);
+      setSpocForm(EMPTY_SPOC_FORM);
+      setSpocModalOpen(false);
+      setActionMsg(
+        editingSpocId
+          ? `Updated SPOC "${trimmed.name}" on the landing page.`
+          : `Added SPOC "${trimmed.name}" to the landing page.`
+      );
+    } catch (err) {
+      setSpocModalError(err instanceof Error ? err.message : 'Failed to save SPOC directory.');
+    } finally {
+      setSavingSpoc(false);
+    }
+  };
+
+  const handleEditSpoc = (item: SpocInfo) => {
+    setActionMsg(null);
+    setError(null);
+    setSpocModalError(null);
+    setEditingSpocId(item.id);
+    setSpocForm({
+      name: item.name,
+      designation: item.designation,
+      institute: item.institute,
+      department: item.department,
+      city: item.city,
+      email: item.email,
+      phone: item.phone,
+      officeHours: item.officeHours,
+      sihCode: item.sihCode,
+    });
+    setSpocModalOpen(true);
+  };
+
+  const handleCancelSpocEdit = () => {
+    setEditingSpocId(null);
+    setSpocForm(EMPTY_SPOC_FORM);
+    setSpocModalError(null);
+    setSpocModalOpen(false);
+  };
+
+  const handleResetSpocs = async () => {
+    setActionMsg(null);
+    setError(null);
+    setSavingSpoc(true);
+    try {
+      await saveSiteContent('SPOC_DIRECTORY', SPOC_DIRECTORY);
+      setSpocList(SPOC_DIRECTORY);
+      setEditingSpocId(null);
+      setSpocForm(EMPTY_SPOC_FORM);
+      setActionMsg('Restored default Institute SPOCs & Nodal Coordinators.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to restore defaults.');
+    } finally {
+      setSavingSpoc(false);
+    }
+  };
+
+  const openCreateImplTeamModal = () => {
+    setActionMsg(null);
+    setError(null);
+    setImplTeamModalError(null);
+    setEditingImplTeamId(null);
+    setImplTeamForm(EMPTY_TEAM_FORM);
+    setImplTeamModalOpen(true);
+  };
+
+  const handleSaveImplTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionMsg(null);
+    setError(null);
+    setImplTeamModalError(null);
+    const name = implTeamForm.name.trim();
+    const trimmed: Omit<TeamMember, 'id'> = {
+      name,
+      role: implTeamForm.role.trim(),
+      designation: implTeamForm.designation.trim(),
+      department: implTeamForm.department.trim(),
+      responsibilities: implTeamForm.responsibilities.trim(),
+      email: implTeamForm.email.trim(),
+      category: implTeamForm.category,
+      initials: (implTeamForm.initials.trim() || computeInitials(name)).toUpperCase().slice(0, 3),
+    };
+    if (!trimmed.name || !trimmed.role || !trimmed.email) {
+      setImplTeamModalError('Name, role, and email are required.');
+      return;
+    }
+
+    setSavingImplTeam(true);
+    try {
+      const nextList: TeamMember[] = editingImplTeamId
+        ? implTeamList.map((item) =>
+            item.id === editingImplTeamId ? { ...trimmed, id: editingImplTeamId } : item
+          )
+        : [...implTeamList, { ...trimmed, id: `tm-${Date.now()}` }];
+
+      await saveSiteContent('IMPLEMENTATION_TEAM', nextList);
+      setImplTeamList(nextList);
+      setEditingImplTeamId(null);
+      setImplTeamForm(EMPTY_TEAM_FORM);
+      setImplTeamModalOpen(false);
+      setActionMsg(
+        editingImplTeamId
+          ? `Updated "${trimmed.name}" in Implementation Team.`
+          : `Added "${trimmed.name}" to Implementation Team.`
+      );
+    } catch (err) {
+      setImplTeamModalError(
+        err instanceof Error ? err.message : 'Failed to save Implementation Team.'
+      );
+    } finally {
+      setSavingImplTeam(false);
+    }
+  };
+
+  const handleEditImplTeam = (item: TeamMember) => {
+    setActionMsg(null);
+    setError(null);
+    setImplTeamModalError(null);
+    setEditingImplTeamId(item.id);
+    setImplTeamForm({
+      name: item.name,
+      role: item.role,
+      designation: item.designation,
+      department: item.department,
+      responsibilities: item.responsibilities,
+      email: item.email,
+      category: item.category,
+      initials: item.initials,
+    });
+    setImplTeamModalOpen(true);
+  };
+
+  const handleCancelImplTeamEdit = () => {
+    setEditingImplTeamId(null);
+    setImplTeamForm(EMPTY_TEAM_FORM);
+    setImplTeamModalError(null);
+    setImplTeamModalOpen(false);
+  };
+
+  const handleRoleChange = async (userId: number, role: 'CO-ORDINATOR' | 'SPOC' | 'OPERATOR') => {
     setActionMsg(null);
     setError(null);
     try {
@@ -412,9 +706,17 @@ export const DashboardPage: React.FC = () => {
       title: 'Idea PPT & Guidelines',
       subtitle: 'Upload the official .pptx template and Guidelines .pdf for participants on the landing page.',
     },
+    spocs: {
+      title: 'Institute SPOCs & Nodal Coordinators',
+      subtitle: 'Add, update, or delete SPOCs and Nodal Coordinators displayed on the landing page.',
+    },
+    team: {
+      title: 'Implementation Team',
+      subtitle: 'Add, update, or delete Core Organizers & Technical Committee members on the landing page.',
+    },
     admins: {
-      title: 'Admins & RBAC',
-      subtitle: 'Manage administrator and SPOC accounts. Permanent DEVELOPER account is locked.',
+      title: 'Co-ordinators & RBAC',
+      subtitle: 'Manage Co-ordinator, SPOC, and Operator accounts. Permanent DEVELOPER account is locked.',
     },
     audit: {
       title: 'Security Audit Log',
@@ -649,7 +951,7 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Workspace Nav */}
-        <div className="px-4 py-3 lg:p-4 lg:flex-1 lg:overflow-y-auto space-y-2">
+        <div className="px-4 py-3 lg:p-4 lg:flex-1 lg:overflow-y-auto no-scrollbar space-y-2">
           <div className="hidden lg:block px-2.5 pt-1 font-mono-code text-[10px] font-bold uppercase tracking-widest text-[#8C8275]">
             Workspace
           </div>
@@ -751,6 +1053,42 @@ export const DashboardPage: React.FC = () => {
                     {(ideaPptInfo.available ? 1 : 0) + (guidelinesInfo.available ? 1 : 0)}/2
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('spocs')}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                    activeTab === 'spocs'
+                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <UserCheck className={`w-4 h-4 ${activeTab === 'spocs' ? 'text-[#E85D3F]' : ''}`} />
+                    Institute SPOCs
+                  </span>
+                  <span className="font-mono-code text-[10px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                    {spocList.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('team')}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                    activeTab === 'team'
+                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Users className={`w-4 h-4 ${activeTab === 'team' ? 'text-[#E85D3F]' : ''}`} />
+                    Implementation Team
+                  </span>
+                  <span className="font-mono-code text-[10px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                    {implTeamList.length}
+                  </span>
+                </button>
               </>
             )}
 
@@ -767,7 +1105,7 @@ export const DashboardPage: React.FC = () => {
                 >
                   <span className="flex items-center gap-2.5">
                     <Shield className={`w-4 h-4 ${activeTab === 'admins' ? 'text-[#E85D3F]' : ''}`} />
-                    Admins &amp; RBAC
+                    Co-ordinators &amp; RBAC
                   </span>
                   <span
                     className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
@@ -931,7 +1269,7 @@ export const DashboardPage: React.FC = () => {
         {/* Workspace Content */}
         <div
           className={`p-5 sm:p-8 space-y-6 flex-1 min-h-0 ${
-            activeTab === 'audit' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
+            activeTab === 'audit' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto no-scrollbar'
           }`}
         >
           {error && (
@@ -2000,330 +2338,338 @@ export const DashboardPage: React.FC = () => {
                   )}
                 </div>
               </div>
-
-              {/* Edit Idea PPT Page Text & Edit Guidelines Page Text */}
-              <div className="grid lg:grid-cols-2 gap-6 items-start">
-                {/* Idea PPT Page Text Editor */}
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    setSavingIdeaPptText(true);
-                    setError(null);
-                    setActionMsg(null);
-                    try {
-                      await saveSiteContent('IDEA_PPT_PAGE', ideaPptContent);
-                      setActionMsg('Updated Official Idea PPT page text.');
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : 'Unable to save Idea PPT text.');
-                    } finally {
-                      setSavingIdeaPptText(false);
-                    }
-                  }}
-                  className="paper-card rounded-2xl p-6 space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                    <div>
-                      <h2 className="font-display font-bold text-base text-[#171412]">
-                        Edit Idea PPT Page Text
-                      </h2>
-                      <p className="text-xs text-[#635B52]">
-                        Updates headings, formatting rules, and slide outlines live.
-                      </p>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={savingIdeaPptText}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-60"
-                    >
-                      {savingIdeaPptText ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      )}
-                      Save Text
-                    </button>
-                  </div>
-
-                  <div className="space-y-3 text-xs">
-                    <div>
-                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
-                        Page Title
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={ideaPptContent.title}
-                        onChange={(e) =>
-                          setIdeaPptContent((s) => ({ ...s, title: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-sm focus:outline-none focus:border-[#E85D3F]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
-                        Page Subtitle
-                      </label>
-                      <textarea
-                        rows={2}
-                        required
-                        value={ideaPptContent.subtitle}
-                        onChange={(e) =>
-                          setIdeaPptContent((s) => ({ ...s, subtitle: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
-                        Template Badge
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={ideaPptContent.templateBadge}
-                        onChange={(e) =>
-                          setIdeaPptContent((s) => ({ ...s, templateBadge: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
-                      />
-                    </div>
-
-                    <div className="pt-2 space-y-2">
-                      <div className="font-mono-code text-[10px] font-bold uppercase text-[#635B52]">
-                        Formatting Rules (3 Cards)
-                      </div>
-                      {ideaPptContent.rules.map((rule, idx) => (
-                        <div key={idx} className="grid grid-cols-3 gap-2">
-                          <input
-                            type="text"
-                            required
-                            value={rule.title}
-                            onChange={(e) =>
-                              setIdeaPptContent((s) => ({
-                                ...s,
-                                rules: s.rules.map((r, i) =>
-                                  i === idx ? { ...r, title: e.target.value } : r
-                                ),
-                              }))
-                            }
-                            placeholder="Rule title"
-                            className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold focus:outline-none focus:border-[#E85D3F]"
-                          />
-                          <input
-                            type="text"
-                            required
-                            value={rule.desc}
-                            onChange={(e) =>
-                              setIdeaPptContent((s) => ({
-                                ...s,
-                                rules: s.rules.map((r, i) =>
-                                  i === idx ? { ...r, desc: e.target.value } : r
-                                ),
-                              }))
-                            }
-                            placeholder="Rule description"
-                            className="col-span-2 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
-                          />
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="pt-2 space-y-2 max-h-64 overflow-y-auto no-scrollbar pr-1">
-                      <div className="font-mono-code text-[10px] font-bold uppercase text-[#635B52]">
-                        Slide Outline (01 – 06)
-                      </div>
-                      {ideaPptContent.slides.map((slide, idx) => (
-                        <div
-                          key={slide.slideNumber}
-                          className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-2.5 space-y-1.5"
-                        >
-                          <input
-                            type="text"
-                            required
-                            value={slide.title}
-                            onChange={(e) =>
-                              setIdeaPptContent((s) => ({
-                                ...s,
-                                slides: s.slides.map((sl, i) =>
-                                  i === idx ? { ...sl, title: e.target.value } : sl
-                                ),
-                              }))
-                            }
-                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold focus:outline-none focus:border-[#E85D3F]"
-                          />
-                          <input
-                            type="text"
-                            required
-                            value={slide.purpose}
-                            onChange={(e) =>
-                              setIdeaPptContent((s) => ({
-                                ...s,
-                                slides: s.slides.map((sl, i) =>
-                                  i === idx ? { ...sl, purpose: e.target.value } : sl
-                                ),
-                              }))
-                            }
-                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[11px] text-[#635B52] focus:outline-none focus:border-[#E85D3F]"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </form>
-
-                {/* Institute Guidelines Page Text Editor */}
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    setSavingGuidelinesText(true);
-                    setError(null);
-                    setActionMsg(null);
-                    try {
-                      await saveSiteContent('GUIDELINES_PAGE', guidelinesContent);
-                      setActionMsg('Updated Institute Guidelines page text.');
-                    } catch (err) {
-                      setError(
-                        err instanceof Error ? err.message : 'Unable to save Guidelines text.'
-                      );
-                    } finally {
-                      setSavingGuidelinesText(false);
-                    }
-                  }}
-                  className="paper-card rounded-2xl p-6 space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                    <div>
-                      <h2 className="font-display font-bold text-base text-[#171412]">
-                        Edit Institute Guidelines Text
-                      </h2>
-                      <p className="text-xs text-[#635B52]">
-                        Updates headings, compliance badge, stats, and rulebook sections live.
-                      </p>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={savingGuidelinesText}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-60"
-                    >
-                      {savingGuidelinesText ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      )}
-                      Save Text
-                    </button>
-                  </div>
-
-                  <div className="space-y-3 text-xs">
-                    <div>
-                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
-                        Page Title
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={guidelinesContent.title}
-                        onChange={(e) =>
-                          setGuidelinesContent((s) => ({ ...s, title: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-sm focus:outline-none focus:border-[#E85D3F]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
-                        Page Subtitle
-                      </label>
-                      <textarea
-                        rows={2}
-                        required
-                        value={guidelinesContent.subtitle}
-                        onChange={(e) =>
-                          setGuidelinesContent((s) => ({ ...s, subtitle: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
-                        Norms Badge
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={guidelinesContent.normsBadge}
-                        onChange={(e) =>
-                          setGuidelinesContent((s) => ({ ...s, normsBadge: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
-                      />
-                    </div>
-
-                    <div className="pt-2 space-y-2 max-h-80 overflow-y-auto no-scrollbar pr-1">
-                      <div className="font-mono-code text-[10px] font-bold uppercase text-[#635B52]">
-                        Guideline Sections (Checkpoints: one per line)
-                      </div>
-                      {guidelinesContent.sections.map((sec, idx) => (
-                        <div
-                          key={sec.id}
-                          className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3 space-y-2"
-                        >
-                          <input
-                            type="text"
-                            required
-                            value={sec.title}
-                            onChange={(e) =>
-                              setGuidelinesContent((s) => ({
-                                ...s,
-                                sections: s.sections.map((item, i) =>
-                                  i === idx ? { ...item, title: e.target.value } : item
-                                ),
-                              }))
-                            }
-                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold focus:outline-none focus:border-[#E85D3F]"
-                          />
-                          <input
-                            type="text"
-                            required
-                            value={sec.description}
-                            onChange={(e) =>
-                              setGuidelinesContent((s) => ({
-                                ...s,
-                                sections: s.sections.map((item, i) =>
-                                  i === idx ? { ...item, description: e.target.value } : item
-                                ),
-                              }))
-                            }
-                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[11px] text-[#635B52] focus:outline-none focus:border-[#E85D3F]"
-                          />
-                          <textarea
-                            rows={3}
-                            value={sec.checkpoints.join('\n')}
-                            onChange={(e) =>
-                              setGuidelinesContent((s) => ({
-                                ...s,
-                                sections: s.sections.map((item, i) =>
-                                  i === idx
-                                    ? {
-                                        ...item,
-                                        checkpoints: e.target.value
-                                          .split('\n')
-                                          .map((line) => line.trim())
-                                          .filter(Boolean),
-                                      }
-                                    : item
-                                ),
-                              }))
-                            }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[11px] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </form>
-              </div>
             </div>
           )}
+
+          {/* TAB: INSTITUTE SPOCS & NODAL COORDINATORS */}
+          {activeTab === 'spocs' && canManageTeams && (() => {
+            const q = spocSearch.trim().toLowerCase();
+            const filteredSpocs = spocList.filter(
+              (s) =>
+                !q ||
+                s.name.toLowerCase().includes(q) ||
+                s.designation.toLowerCase().includes(q) ||
+                s.institute.toLowerCase().includes(q) ||
+                s.department.toLowerCase().includes(q) ||
+                s.city.toLowerCase().includes(q) ||
+                s.sihCode.toLowerCase().includes(q)
+            );
+
+            return (
+              <div className="space-y-4">
+                {/* Toolbar */}
+                <div className="paper-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="font-display font-bold text-base text-[#171412]">
+                      Landing Page SPOCs
+                    </h3>
+                    <span className="font-mono-code text-[11px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                      {filteredSpocs.length} of {spocList.length}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 sm:w-60">
+                      <Search className="w-3.5 h-3.5 text-[#8C8275] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={spocSearch}
+                        onChange={(e) => setSpocSearch(e.target.value)}
+                        placeholder="Filter SPOCs..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleResetSpocs}
+                      disabled={savingSpoc}
+                      title="Restore default 4 SPOCs"
+                      className="px-3 py-1.5 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#D4CBB8] text-xs font-semibold text-[#635B52] hover:text-[#171412] cursor-pointer shrink-0"
+                    >
+                      Reset Defaults
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openCreateSpocModal}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add SPOC / Coordinator
+                    </button>
+                  </div>
+                </div>
+
+                {/* Full-Width Table */}
+                <div className="paper-card rounded-2xl overflow-hidden">
+                  {filteredSpocs.length === 0 ? (
+                    <div className="p-10 text-center text-sm text-[#635B52]">
+                      No Institute SPOCs or Nodal Coordinators match your filter.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#FAF7F2] border-b border-[#EFE9DE] font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275]">
+                            <th className="py-3.5 px-4">Name</th>
+                            <th className="py-3.5 px-4">Designation</th>
+                            <th className="py-3.5 px-4">Institute Code</th>
+                            <th className="py-3.5 px-4">Department / Cell</th>
+                            <th className="py-3.5 px-4">Email</th>
+                            <th className="py-3.5 px-4">Phone</th>
+                            <th className="py-3.5 px-4 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EFE9DE] text-xs">
+                          {filteredSpocs.map((spoc) => (
+                            <tr
+                              key={spoc.id}
+                              className="hover:bg-[#FAF7F2]/80 transition-colors align-top"
+                            >
+                              <td className="py-3.5 px-4">
+                                <div className="font-display font-bold text-sm text-[#171412]">
+                                  {spoc.name}
+                                </div>
+                                {(spoc.city || spoc.officeHours) && (
+                                  <div className="text-[11px] text-[#8C8275] mt-0.5">
+                                    {[spoc.city ? `${spoc.city} Campus` : '', spoc.officeHours]
+                                      .filter(Boolean)
+                                      .join(' • ')}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 font-semibold text-[#B83B20]">
+                                {spoc.designation}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                {spoc.sihCode ? (
+                                  <span className="font-mono-code text-[10px] font-bold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2 py-0.5 rounded-md">
+                                    {spoc.sihCode}
+                                  </span>
+                                ) : (
+                                  <span className="text-[#8C8275]">—</span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-[#635B52]">
+                                <div className="font-medium text-[#171412]">
+                                  {spoc.department || '—'}
+                                </div>
+                                <div className="text-[11px] text-[#8C8275] mt-0.5">
+                                  {spoc.institute}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-[#2B59C3] font-medium whitespace-nowrap">
+                                {spoc.email}
+                              </td>
+                              <td className="py-3.5 px-4 font-mono-code text-[#171412] whitespace-nowrap">
+                                {spoc.phone}
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditSpoc(spoc)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        title: `Delete "${spoc.name}"?`,
+                                        description:
+                                          'This will remove this SPOC / Nodal Coordinator from the landing page directory.',
+                                        onConfirm: async () => {
+                                          const nextList = spocList.filter(
+                                            (item) => item.id !== spoc.id
+                                          );
+                                          await saveSiteContent('SPOC_DIRECTORY', nextList);
+                                          setSpocList(nextList);
+                                          if (editingSpocId === spoc.id) {
+                                            setEditingSpocId(null);
+                                            setSpocForm(EMPTY_SPOC_FORM);
+                                            setSpocModalOpen(false);
+                                          }
+                                          setActionMsg(`Removed "${spoc.name}" from Institute SPOCs.`);
+                                        },
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Delete
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* TAB: IMPLEMENTATION TEAM */}
+          {activeTab === 'team' && canManageTeams && (() => {
+            const q = implTeamSearch.trim().toLowerCase();
+            const filteredTeam = implTeamList.filter(
+              (m) =>
+                !q ||
+                m.name.toLowerCase().includes(q) ||
+                m.role.toLowerCase().includes(q) ||
+                m.designation.toLowerCase().includes(q) ||
+                m.department.toLowerCase().includes(q) ||
+                m.category.toLowerCase().includes(q) ||
+                m.email.toLowerCase().includes(q)
+            );
+
+            return (
+              <div className="space-y-4">
+                {/* Toolbar */}
+                <div className="paper-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="font-display font-bold text-base text-[#171412]">
+                      Committee Directory
+                    </h3>
+                    <span className="font-mono-code text-[11px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                      {filteredTeam.length} of {implTeamList.length}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 sm:w-60">
+                      <Search className="w-3.5 h-3.5 text-[#8C8275] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={implTeamSearch}
+                        onChange={(e) => setImplTeamSearch(e.target.value)}
+                        placeholder="Search member, role, email..."
+                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openCreateImplTeamModal}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Member
+                    </button>
+                  </div>
+                </div>
+
+                {/* Clean Table */}
+                <div className="paper-card rounded-2xl overflow-hidden">
+                  {filteredTeam.length === 0 ? (
+                    <div className="p-10 text-center text-sm text-[#635B52]">
+                      No Implementation Team members match your filter.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#FAF7F2] border-b border-[#EFE9DE] font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275]">
+                            <th className="py-3.5 px-4 w-14">S.NO</th>
+                            <th className="py-3.5 px-4">Member</th>
+                            <th className="py-3.5 px-4">Role &amp; Category</th>
+                            <th className="py-3.5 px-4">Designation / Dept</th>
+                            <th className="py-3.5 px-4">Responsibilities</th>
+                            <th className="py-3.5 px-4 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EFE9DE] text-xs">
+                          {filteredTeam.map((member, idx) => (
+                            <tr
+                              key={member.id}
+                              className="hover:bg-[#FAF7F2]/80 transition-colors align-top"
+                            >
+                              <td className="py-3.5 px-4 font-mono-code text-[#8C8275]">
+                                {String(idx + 1).padStart(2, '0')}
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="min-w-0">
+                                  <div className="font-display font-bold text-sm text-[#171412]">
+                                    {member.name}
+                                  </div>
+                                  <div className="text-[11px] text-[#2B59C3] font-medium truncate">
+                                    {member.email}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="font-semibold text-[#B83B20]">{member.role}</div>
+                                <span className="inline-block mt-1 font-mono-code text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
+                                  {member.category}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-[#635B52]">
+                                <div className="font-medium text-[#171412]">
+                                  {member.designation || '—'}
+                                </div>
+                                <div className="text-[11px] text-[#635B52] mt-0.5">
+                                  {member.department || '—'}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-[#635B52] max-w-xs">
+                                <p className="line-clamp-2 leading-relaxed">
+                                  {member.responsibilities || '—'}
+                                </p>
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditImplTeam(member)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        title: `Delete "${member.name}"?`,
+                                        description:
+                                          'This will remove this member from the Implementation Team on the landing page.',
+                                        onConfirm: async () => {
+                                          const nextList = implTeamList.filter(
+                                            (item) => item.id !== member.id
+                                          );
+                                          await saveSiteContent('IMPLEMENTATION_TEAM', nextList);
+                                          setImplTeamList(nextList);
+                                          if (editingImplTeamId === member.id) {
+                                            setEditingImplTeamId(null);
+                                            setImplTeamForm(EMPTY_TEAM_FORM);
+                                            setImplTeamModalOpen(false);
+                                          }
+                                          setActionMsg(
+                                            `Removed "${member.name}" from Implementation Team.`
+                                          );
+                                        },
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Delete
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* TAB 2: DEVELOPER RBAC & ADMIN MANAGEMENT */}
           {activeTab === 'admins' && isDeveloper && (() => {
@@ -2335,16 +2681,11 @@ export const DashboardPage: React.FC = () => {
                 u.email.toLowerCase().includes(q) ||
                 u.role.toLowerCase().includes(q)
             );
-            const roleHelp: Record<'ADMIN' | 'SPOC' | 'USER', string> = {
-              ADMIN: 'Full team management, deletion & CSV export access.',
-              SPOC: 'Department coordinator access to view registered teams.',
-              USER: 'Standard read-only portal account.',
-            };
 
   return (
               <div className="space-y-6">
                 {/* Summary Strip */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="paper-card rounded-2xl p-4 flex items-center justify-between">
                     <div>
                       <div className="font-mono-code text-[11px] uppercase tracking-wider text-[#635B52]">
@@ -2359,10 +2700,10 @@ export const DashboardPage: React.FC = () => {
                   <div className="paper-card rounded-2xl p-4 flex items-center justify-between">
                     <div>
                       <div className="font-mono-code text-[11px] uppercase tracking-wider text-[#635B52]">
-                        Admins &amp; Devs
+                        Co-ordinators &amp; Devs
                       </div>
                       <div className="font-display text-2xl font-bold text-[#E85D3F] mt-0.5">
-                        {adminUsers.filter((u) => u.role === 'ADMIN' || u.role === 'DEVELOPER').length}
+                        {adminUsers.filter((u) => u.role === 'CO-ORDINATOR' || u.role === 'DEVELOPER').length}
                       </div>
                     </div>
                     <span className="w-2.5 h-2.5 rounded-full bg-[#E85D3F]" />
@@ -2370,7 +2711,7 @@ export const DashboardPage: React.FC = () => {
                   <div className="paper-card rounded-2xl p-4 flex items-center justify-between">
                     <div>
                       <div className="font-mono-code text-[11px] uppercase tracking-wider text-[#635B52]">
-                        SPOC Coordinators
+                        SPOC
                       </div>
                       <div className="font-display text-2xl font-bold text-[#2A6F5B] mt-0.5">
                         {adminUsers.filter((u) => u.role === 'SPOC').length}
@@ -2378,249 +2719,192 @@ export const DashboardPage: React.FC = () => {
                     </div>
                     <span className="w-2.5 h-2.5 rounded-full bg-[#2A6F5B]" />
                   </div>
-                </div>
-
-                <div className="grid lg:grid-cols-12 gap-6 items-start">
-                  {/* Provision New Account Card */}
-                  <div className="lg:col-span-4 paper-card rounded-2xl p-6 space-y-5">
-                    <div className="flex items-start gap-3 pb-4 border-b border-[#EFE9DE]">
-                      <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
-                        <UserPlus className="w-4 h-4 text-[#E85D3F]" />
+                  <div className="paper-card rounded-2xl p-4 flex items-center justify-between">
+                    <div>
+                      <div className="font-mono-code text-[11px] uppercase tracking-wider text-[#635B52]">
+                        Operators
                       </div>
-                      <div>
-                        <h2 className="font-display font-bold text-base text-[#171412] leading-tight">
-                          Add Administrator / SPOC
-                        </h2>
-                        <p className="text-xs text-[#635B52] mt-0.5">
-                          Provision portal credentials &amp; role permissions.
-                        </p>
+                      <div className="font-display text-2xl font-bold text-[#2B59C3] mt-0.5">
+                        {adminUsers.filter((u) => u.role === 'OPERATOR').length}
                       </div>
                     </div>
-
-                    <form onSubmit={handleCreateAdmin} className="space-y-4">
-                      <div className="space-y-1.5">
-                        <label className="block font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                          Full Name
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={newAdmin.name}
-                          onChange={(e) => setNewAdmin((s) => ({ ...s, name: e.target.value }))}
-                          placeholder="e.g. Dr. Anitha Rao"
-                          className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/15 transition-colors"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                          Email Address
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          value={newAdmin.email}
-                          onChange={(e) => setNewAdmin((s) => ({ ...s, email: e.target.value }))}
-                          placeholder="coordinator@trinity.edu.in"
-                          className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/15 transition-colors"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                          Password
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showAdminPassword ? 'text' : 'password'}
-                            required
-                            minLength={8}
-                            value={newAdmin.password}
-                            onChange={(e) => setNewAdmin((s) => ({ ...s, password: e.target.value }))}
-                            placeholder="Minimum 8 characters"
-                            className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/15 transition-colors"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowAdminPassword((v) => !v)}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8C8275] hover:text-[#171412] cursor-pointer"
-                            aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
-                          >
-                            {showAdminPassword ? (
-                              <EyeOff className="w-4 h-4" />
-                            ) : (
-                              <Eye className="w-4 h-4" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                          Role Assignment
-                        </label>
-                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F4EFE6] border border-[#E4DDD0]">
-                          {(['ADMIN', 'SPOC', 'USER'] as const).map((r) => (
-                            <button
-                              key={r}
-                              type="button"
-                              onClick={() => setNewAdmin((s) => ({ ...s, role: r }))}
-                              className={`py-2 rounded-lg font-mono-code text-[11px] font-bold transition-colors cursor-pointer ${
-                                newAdmin.role === r
-                                  ? 'bg-[#171412] text-[#FFFDF9] shadow-xs'
-                                  : 'text-[#635B52] hover:text-[#171412]'
-                              }`}
-                            >
-                              {r}
-                            </button>
-                          ))}
-                        </div>
-                        <p className="text-[11px] text-[#635B52] pt-0.5">
-                          {roleHelp[newAdmin.role]}
-                        </p>
-                      </div>
-
-                      <button
-                        type="submit"
-                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        Create Account
-                      </button>
-                    </form>
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#2B59C3]" />
                   </div>
+                </div>
 
-                  {/* Authorized Accounts Directory */}
-                  <div className="lg:col-span-8 paper-card rounded-2xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-[#E4DDD0] bg-[#FAF7F2]/70 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <h2 className="font-display font-bold text-base text-[#171412]">
-                          Authorized Accounts
-                        </h2>
-                        <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
-                          {filteredAdmins.length} of {adminUsers.length}
-                        </span>
-                      </div>
-                      <div className="relative w-full sm:w-64">
+                {/* Full-Width Authorized Accounts Directory */}
+                <div className="paper-card rounded-2xl overflow-hidden flex flex-col">
+                  <div className="px-5 py-4 border-b border-[#E4DDD0] bg-[#FAF7F2]/70 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        Authorized Accounts
+                      </h2>
+                      <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
+                        {filteredAdmins.length} of {adminUsers.length}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <div className="relative flex-1 sm:w-64">
                         <Search className="w-3.5 h-3.5 text-[#8C8275] absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={adminSearch}
                           onChange={(e) => setAdminSearch(e.target.value)}
-                          placeholder="Filter by name, email, role..."
-                          className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-xs text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F]"
+                          placeholder="Search by name, email or role..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-xs text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F]"
                         />
                       </div>
+                      <button
+                        type="button"
+                        onClick={openCreateAdminModal}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D14B2E] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        Add Account
+                      </button>
                     </div>
+                  </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                            <th className="py-3 px-5">User</th>
-                            <th className="py-3 px-4">Role</th>
-                            <th className="py-3 px-4">Protection</th>
-                            <th className="py-3 px-5 text-right">Actions</th>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                          <th className="py-3 px-5">User</th>
+                          <th className="py-3 px-4">Contact &amp; Details</th>
+                          <th className="py-3 px-4">Role</th>
+                          <th className="py-3 px-4">Protection</th>
+                          <th className="py-3 px-5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE9DE] text-sm">
+                        {filteredAdmins.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-10 px-5 text-center text-xs text-[#8C8275]">
+                              No accounts match "{adminSearch}".
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#EFE9DE] text-sm">
-                          {filteredAdmins.length === 0 ? (
-                            <tr>
-                              <td colSpan={4} className="py-10 px-5 text-center text-xs text-[#8C8275]">
-                                No accounts match "{adminSearch}".
-                              </td>
-                            </tr>
-                          ) : (
-                            filteredAdmins.map((u) => {
-                              const initials = u.name
+                        ) : (
+                          filteredAdmins.map((u) => {
+                            const initials =
+                              u.name
                                 .split(/\s+/)
                                 .filter(Boolean)
                                 .slice(0, 2)
                                 .map((part) => part[0]?.toUpperCase() ?? '')
                                 .join('') || 'U';
 
-  return (
-                                <tr key={u.id} className="hover:bg-[#FAF7F2] transition-colors">
-                                  <td className="py-3.5 px-5">
-                                    <div className="flex items-center gap-3">
-                                      <div
-                                        className={`w-9 h-9 rounded-full flex items-center justify-center font-mono-code text-xs font-bold shrink-0 ${
-                                          u.isProtected
-                                            ? 'bg-[#171412] text-[#FFFDF9]'
-                                            : 'bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20]'
-                                        }`}
-                                      >
-                                        {initials}
+                            return (
+                              <tr key={u.id} className="hover:bg-[#FAF7F2] transition-colors">
+                                <td className="py-3.5 px-5">
+                                  <div className="flex items-center gap-3">
+                                    <div
+                                      className={`w-9 h-9 rounded-full flex items-center justify-center font-mono-code text-xs font-bold shrink-0 ${
+                                        u.isProtected
+                                          ? 'bg-[#171412] text-[#FFFDF9]'
+                                          : 'bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20]'
+                                      }`}
+                                    >
+                                      {initials}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="font-bold text-[#171412] truncate">
+                                        {u.name}
                                       </div>
-                                      <div className="min-w-0">
-                                        <div className="font-bold text-[#171412] truncate">
-                                          {u.name}
-                                        </div>
-                                        <div className="text-xs text-[#635B52] truncate">
-                                          {u.email}
-                                        </div>
+                                      <div className="text-xs text-[#635B52] truncate">
+                                        {u.email}
                                       </div>
                                     </div>
-                                  </td>
-                                  <td className="py-3.5 px-4">
-                                    {u.isProtected ? (
-                                      <span className="inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#171412] text-[#FFFDF9]">
-                                        <Shield className="w-3 h-3 text-[#E85D3F]" />
-                                        {u.role}
-                                      </span>
-                                    ) : (
-                                      <select
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 text-xs text-[#635B52]">
+                                  <div className="font-mono-code text-[#171412]">
+                                    {u.mobileNumber ? `+91 ${u.mobileNumber}` : '—'}
+                                  </div>
+                                  <div className="text-[11px] text-[#8C8275]">
+                                    {[u.gender, u.department].filter(Boolean).join(' • ') || '—'}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  {u.isProtected ? (
+                                    <span className="inline-flex items-center gap-1.5 font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#171412] text-[#FFFDF9]">
+                                      <Shield className="w-3 h-3 text-[#E85D3F]" />
+                                      {u.role}
+                                    </span>
+                                  ) : (
+                                    <div className="w-40">
+                                      <CustomSelect
+                                        compact
+                                        ariaLabel={`Change role for ${u.name}`}
                                         value={u.role}
-                                        onChange={(e) =>
+                                        onChange={(val) =>
                                           void handleRoleChange(
                                             u.id,
-                                            e.target.value as 'ADMIN' | 'SPOC' | 'USER'
+                                            val as 'CO-ORDINATOR' | 'SPOC' | 'OPERATOR'
                                           )
                                         }
-                                        className="font-mono-code text-xs font-bold bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] focus:outline-none focus:border-[#E85D3F] rounded-lg px-2.5 py-1.5 text-[#171412] cursor-pointer"
-                                      >
-                                        <option value="ADMIN">ADMIN</option>
-                                        <option value="SPOC">SPOC</option>
-                                        <option value="USER">USER</option>
-                                      </select>
-                                    )}
-                                  </td>
-                                  <td className="py-3.5 px-4">
-                                    {u.isProtected ? (
-                                      <span className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-full">
-                                        <Lock className="w-3 h-3" />
-                                        Permanent
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center font-mono-code text-[11px] font-semibold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2.5 py-1 rounded-full">
-                                        Editable
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-3.5 px-5 text-right">
-                                    {u.isProtected ? (
-                                      <span className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#8C8275]">
-                                        <Lock className="w-3 h-3" />
-                                        Locked
-                                      </span>
-                                    ) : (
+                                        options={[
+                                          { value: 'CO-ORDINATOR', label: 'CO-ORDINATOR' },
+                                          { value: 'SPOC', label: 'SPOC' },
+                                          { value: 'OPERATOR', label: 'OPERATOR' },
+                                        ]}
+                                      />
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  {u.isProtected ? (
+                                    <span className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-full">
+                                      <Lock className="w-3 h-3" />
+                                      Permanent
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center font-mono-code text-[11px] font-semibold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2.5 py-1 rounded-full">
+                                      Editable
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                                  {u.isProtected ? (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-mono-code text-[#8C8275]">
+                                      <Lock className="w-3 h-3" />
+                                      Locked
+                                    </span>
+                                  ) : (
+                                    <div className="inline-flex items-center gap-1.5">
                                       <button
                                         type="button"
-                                        onClick={() => void handleDeleteUser(u.id)}
-                                        className="p-2 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] transition-colors cursor-pointer"
-                                        title="Delete user"
+                                        onClick={() => handleEditAdmin(u)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#E85D3F] text-xs font-semibold text-[#171412] cursor-pointer"
                                       >
-                                        <Trash2 className="w-4 h-4" />
+                                        <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                        Edit
                                       </button>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDeleteTarget({
+                                            title: `Delete "${u.name}"?`,
+                                            description:
+                                              'This will permanently revoke portal access for this account.',
+                                            onConfirm: async () => {
+                                              await handleDeleteUser(u.id);
+                                            },
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        Delete
+                                      </button>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>
@@ -2669,6 +2953,605 @@ export const DashboardPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Create / Edit Authorized Account Modal */}
+      {adminModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#171412]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={handleCancelAdminModal}
+        >
+          <div
+            className="bg-[#FFFDF9] text-[#171412] rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-[#DFD7C8] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Fixed Header */}
+            <div className="shrink-0 flex items-center justify-between gap-4 px-6 py-4 border-b border-[#EFE9DE] bg-[#FAF7F2]/60">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                  <UserPlus className="w-5 h-5 text-[#E85D3F]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#171412] leading-tight">
+                    {editingAdminId !== null ? 'Update Account' : 'Add Co-ordinator / SPOC'}
+                  </h2>
+                  <p className="text-xs text-[#635B52] mt-0.5">
+                    {editingAdminId !== null
+                      ? 'Update account details, role assignment, or optionally reset password.'
+                      : 'Provision portal credentials & role permissions.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelAdminModal}
+                className="p-2 rounded-xl text-[#8C8275] hover:text-[#171412] hover:bg-[#EFE9DE]/70 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAdmin} className="flex flex-col min-h-0 flex-1">
+              {/* Scrollable Body */}
+              <div className="flex-1 overflow-y-auto no-scrollbar px-6 py-5 space-y-4">
+                {adminModalError && (
+                  <div className="rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] px-3.5 py-2.5 text-xs font-semibold text-[#B83B20]">
+                    {adminModalError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="block font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#635B52]">
+                      Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newAdmin.name}
+                      onChange={(e) => setNewAdmin((s) => ({ ...s, name: e.target.value }))}
+                      placeholder="e.g. Dr. Anitha Rao"
+                      className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/15 transition-colors"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#635B52]">
+                      Email Address *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={newAdmin.email}
+                      onChange={(e) => setNewAdmin((s) => ({ ...s, email: e.target.value }))}
+                      placeholder="coordinator@trinity.edu.in"
+                      className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/15 transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="block font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#635B52]">
+                      Mobile Number
+                    </label>
+                    <div className="flex items-center rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] focus-within:border-[#E85D3F] overflow-hidden">
+                      <span className="px-2.5 py-2 text-[11px] font-mono-code font-semibold text-[#635B52] border-r border-[#E4DDD0] bg-[#F4EFE6]">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        maxLength={10}
+                        value={newAdmin.mobileNumber}
+                        onChange={(e) =>
+                          setNewAdmin((s) => ({
+                            ...s,
+                            mobileNumber: e.target.value.replace(/\D/g, '').slice(0, 10),
+                          }))
+                        }
+                        placeholder="9876543210"
+                        className="w-full px-2.5 py-2 text-sm bg-transparent text-[#171412] placeholder:text-[#9A9084] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <CustomSelect
+                    label="Gender"
+                    compact
+                    value={newAdmin.gender}
+                    onChange={(val) => setNewAdmin((s) => ({ ...s, gender: val }))}
+                    options={[
+                      { value: 'Male', label: 'Male' },
+                      { value: 'Female', label: 'Female' },
+                      { value: 'Other', label: 'Other' },
+                    ]}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="block font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#635B52]">
+                      Department / Designation (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={newAdmin.department}
+                      onChange={(e) => setNewAdmin((s) => ({ ...s, department: e.target.value }))}
+                      placeholder="e.g. CSE / Faculty Co-ordinator"
+                      className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/15 transition-colors"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#635B52]">
+                      {editingAdminId !== null ? 'New Password (Optional)' : 'Password *'}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showAdminPassword ? 'text' : 'password'}
+                        required={editingAdminId === null}
+                        minLength={editingAdminId === null ? 8 : undefined}
+                        value={newAdmin.password}
+                        onChange={(e) => setNewAdmin((s) => ({ ...s, password: e.target.value }))}
+                        placeholder={
+                          editingAdminId !== null
+                            ? 'Leave blank to keep existing'
+                            : 'Minimum 8 characters'
+                        }
+                        className="w-full pl-3.5 pr-10 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#9A9084] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/15 transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminPassword((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8C8275] hover:text-[#171412] cursor-pointer"
+                        aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showAdminPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#635B52]">
+                    Role Assignment
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F4EFE6] border border-[#E4DDD0]">
+                    {(['CO-ORDINATOR', 'SPOC', 'OPERATOR'] as const).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setNewAdmin((s) => ({ ...s, role: r }))}
+                        className={`py-2 rounded-lg font-mono-code text-[10px] font-bold transition-colors cursor-pointer ${
+                          newAdmin.role === r
+                            ? 'bg-[#171412] text-[#FFFDF9] shadow-xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-[#635B52]">
+                    {
+                      {
+                        'CO-ORDINATOR':
+                          'Full team management, problem statements & template access.',
+                        SPOC: 'Department coordinator access to view registered teams.',
+                        OPERATOR: 'Standard read-only portal operator account.',
+                      }[newAdmin.role]
+                    }
+                  </p>
+                </div>
+              </div>
+
+              {/* Fixed Footer */}
+              <div className="shrink-0 px-6 py-4 border-t border-[#EFE9DE] bg-[#FAF7F2]/60 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCancelAdminModal}
+                  className="px-4 py-2 rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#635B52] hover:text-[#171412] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAdmin}
+                  className="inline-flex items-center justify-center gap-2 py-2 px-5 rounded-xl bg-[#E85D3F] hover:bg-[#D14B2E] disabled:opacity-60 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                >
+                  {savingAdmin ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : editingAdminId !== null ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <UserPlus className="w-4 h-4" />
+                  )}
+                  {editingAdminId !== null ? 'Save Changes' : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit SPOC / Coordinator Modal */}
+      {spocModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#171412]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={handleCancelSpocEdit}
+        >
+          <div
+            className="bg-[#FFFDF9] text-[#171412] rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto no-scrollbar border border-[#DFD7C8] shadow-2xl p-6 sm:p-8 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#EFE9DE]">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-5 h-5 text-[#E85D3F]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-xl font-bold text-[#171412]">
+                    {editingSpocId ? 'Update SPOC / Coordinator' : 'Add SPOC / Coordinator'}
+                  </h2>
+                  <p className="text-xs text-[#635B52] mt-0.5">
+                    Changes sync directly to the landing page Know Your SPOC section.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelSpocEdit}
+                className="p-2 rounded-xl text-[#8C8275] hover:text-[#171412] hover:bg-[#F4EFE6] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSpoc} className="space-y-4">
+              {spocModalError && (
+                <div className="rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] px-3.5 py-2.5 text-xs font-semibold text-[#B83B20]">
+                  {spocModalError}
+                </div>
+              )}
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Full Name / Desk Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={spocForm.name}
+                  onChange={(e) => setSpocForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="e.g. Mr. Kasarapu Ashok"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Designation *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={spocForm.designation}
+                    onChange={(e) => setSpocForm((f) => ({ ...f, designation: e.target.value }))}
+                    placeholder="R&D Coordinator & Nodal SPOC"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    SIH / Institute Code
+                  </label>
+                  <input
+                    type="text"
+                    value={spocForm.sihCode}
+                    onChange={(e) => setSpocForm((f) => ({ ...f, sihCode: e.target.value }))}
+                    placeholder="TCEK / JNTUH: UD"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Institute Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={spocForm.institute}
+                  onChange={(e) => setSpocForm((f) => ({ ...f, institute: e.target.value }))}
+                  placeholder="Trinity College of Engineering & Technology"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Department / Cell
+                  </label>
+                  <input
+                    type="text"
+                    value={spocForm.department}
+                    onChange={(e) => setSpocForm((f) => ({ ...f, department: e.target.value }))}
+                    placeholder="Research & Development Cell"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    City / Campus
+                  </label>
+                  <input
+                    type="text"
+                    value={spocForm.city}
+                    onChange={(e) => setSpocForm((f) => ({ ...f, city: e.target.value }))}
+                    placeholder="Peddapalli"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={spocForm.email}
+                    onChange={(e) => setSpocForm((f) => ({ ...f, email: e.target.value }))}
+                    placeholder="office.tcek@gmail.com"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Phone Number *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={spocForm.phone}
+                    onChange={(e) => setSpocForm((f) => ({ ...f, phone: e.target.value }))}
+                    placeholder="+91 73969 03383"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Office Hours &amp; Location
+                </label>
+                <input
+                  type="text"
+                  value={spocForm.officeHours}
+                  onChange={(e) => setSpocForm((f) => ({ ...f, officeHours: e.target.value }))}
+                  placeholder="Mon–Sat, 9:30 AM – 4:30 PM (R&D Cell)"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-[#EFE9DE]">
+                <button
+                  type="button"
+                  onClick={handleCancelSpocEdit}
+                  className="px-4 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#635B52] hover:text-[#171412] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSpoc}
+                  className="inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl bg-[#E85D3F] hover:bg-[#D14B2E] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  {savingSpoc ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : editingSpocId ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                  {editingSpocId ? 'Save Changes' : 'Add SPOC'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit Implementation Team Member Modal */}
+      {implTeamModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#171412]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={handleCancelImplTeamEdit}
+        >
+          <div
+            className="bg-[#FFFDF9] text-[#171412] rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto no-scrollbar border border-[#DFD7C8] shadow-2xl p-6 sm:p-8 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#EFE9DE]">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5 text-[#E85D3F]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-xl font-bold text-[#171412]">
+                    {editingImplTeamId ? 'Update Team Member' : 'Add Team Member'}
+                  </h2>
+                  <p className="text-xs text-[#635B52] mt-0.5">
+                    Changes sync directly to the landing page Implementation Team section.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelImplTeamEdit}
+                className="p-2 rounded-xl text-[#8C8275] hover:text-[#171412] hover:bg-[#F4EFE6] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveImplTeam} className="space-y-4">
+              {implTeamModalError && (
+                <div className="rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] px-3.5 py-2.5 text-xs font-semibold text-[#B83B20]">
+                  {implTeamModalError}
+                </div>
+              )}
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={implTeamForm.name}
+                  onChange={(e) => setImplTeamForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="e.g. Dr. Dasari Mamatha Reddy"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Committee Role *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={implTeamForm.role}
+                    onChange={(e) => setImplTeamForm((f) => ({ ...f, role: e.target.value }))}
+                    placeholder="Managing Director"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Category *
+                  </label>
+                  <CustomSelect
+                    value={implTeamForm.category}
+                    onChange={(val) =>
+                      setImplTeamForm((f) => ({
+                        ...f,
+                        category: val as TeamMember['category'],
+                      }))
+                    }
+                    options={[
+                      { value: 'Leadership', label: 'Leadership' },
+                      { value: 'Technical', label: 'Technical' },
+                      { value: 'Evaluation', label: 'Evaluation' },
+                      { value: 'Operations', label: 'Operations' },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Designation
+                  </label>
+                  <input
+                    type="text"
+                    value={implTeamForm.designation}
+                    onChange={(e) =>
+                      setImplTeamForm((f) => ({ ...f, designation: e.target.value }))
+                    }
+                    placeholder="Institutional Leadership"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Department / Institution
+                  </label>
+                  <input
+                    type="text"
+                    value={implTeamForm.department}
+                    onChange={(e) =>
+                      setImplTeamForm((f) => ({ ...f, department: e.target.value }))
+                    }
+                    placeholder="Trinity College of Engineering & Technology"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={implTeamForm.email}
+                  onChange={(e) => setImplTeamForm((f) => ({ ...f, email: e.target.value }))}
+                  placeholder="office.tcek@gmail.com"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Responsibilities
+                </label>
+                <textarea
+                  rows={3}
+                  value={implTeamForm.responsibilities}
+                  onChange={(e) =>
+                    setImplTeamForm((f) => ({ ...f, responsibilities: e.target.value }))
+                  }
+                  placeholder="Executive governance, institutional sanction, and strategic direction..."
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-[#EFE9DE]">
+                <button
+                  type="button"
+                  onClick={handleCancelImplTeamEdit}
+                  className="px-4 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#635B52] hover:text-[#171412] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingImplTeam}
+                  className="inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl bg-[#E85D3F] hover:bg-[#D14B2E] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  {savingImplTeam ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : editingImplTeamId ? (
+                    <Edit3 className="w-4 h-4" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                  {editingImplTeamId ? 'Save Changes' : 'Add Member'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Create / Edit Problem Statement Modal */}
       {psModalOpen && (

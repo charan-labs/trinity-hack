@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mail, Users } from 'lucide-react';
 import { IMPLEMENTATION_TEAM } from '../data/hackathonData';
+import { fetchSiteContent } from '../lib/api';
 import { TeamMember } from '../types/hackathon';
 
 const CATEGORIES: Array<'All' | TeamMember['category']> = [
@@ -21,12 +22,29 @@ const avatarColors = [
 ];
 
 export const TeamSection: React.FC = () => {
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>(IMPLEMENTATION_TEAM);
   const [selectedCategory, setSelectedCategory] = useState<'All' | TeamMember['category']>('All');
+
+  useEffect(() => {
+    let active = true;
+    void fetchSiteContent<TeamMember[]>('IMPLEMENTATION_TEAM')
+      .then((res) => {
+        if (active && res.found && Array.isArray(res.content)) {
+          setTeamMembers(res.content);
+        }
+      })
+      .catch(() => {
+        // Fallback to static IMPLEMENTATION_TEAM
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filtered =
     selectedCategory === 'All'
-      ? IMPLEMENTATION_TEAM
-      : IMPLEMENTATION_TEAM.filter((m) => m.category === selectedCategory);
+      ? teamMembers
+      : teamMembers.filter((m) => m.category === selectedCategory);
 
   return (
     <section
@@ -64,6 +82,11 @@ export const TeamSection: React.FC = () => {
                 {cat}
               </button>
             ))}
+            {filtered.length === 0 && (
+              <div className="md:col-span-2 lg:col-span-3 p-8 text-center text-sm text-[#635B52]">
+                No Implementation Team members found in this category.
+              </div>
+            )}
           </div>
         </div>
 
@@ -119,6 +142,11 @@ export const TeamSection: React.FC = () => {
                 </div>
               </div>
             ))}
+            {filtered.length === 0 && (
+              <div className="md:col-span-2 lg:col-span-3 p-8 text-center text-sm text-[#635B52]">
+                No Implementation Team members found in this category.
+              </div>
+            )}
           </div>
         </div>
       </div>
