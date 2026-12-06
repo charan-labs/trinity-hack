@@ -140,6 +140,9 @@ export async function ensureSchema(): Promise<void> {
       pdf_filename TEXT NOT NULL DEFAULT '',
       pdf_data TEXT NOT NULL DEFAULT '',
       pdf_size INTEGER NOT NULL DEFAULT 0,
+      pptx_filename TEXT NOT NULL DEFAULT '',
+      pptx_data TEXT NOT NULL DEFAULT '',
+      pptx_size INTEGER NOT NULL DEFAULT 0,
       submitted_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
@@ -173,6 +176,14 @@ export async function ensureSchema(): Promise<void> {
       value TEXT NOT NULL,
       created_at TEXT NOT NULL,
       UNIQUE(kind, value)
+    )`,
+    `CREATE TABLE IF NOT EXISTS official_templates (
+      key TEXT PRIMARY KEY,
+      filename TEXT NOT NULL,
+      file_data TEXT NOT NULL,
+      file_size INTEGER NOT NULL DEFAULT 0,
+      uploaded_by_email TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
     )`,
     `CREATE TRIGGER IF NOT EXISTS prevent_ps_id_update
      BEFORE UPDATE OF ps_id ON problem_statements
@@ -243,6 +254,9 @@ export async function ensureSchema(): Promise<void> {
     `ALTER TABLE problem_statements ADD COLUMN published_by INTEGER`,
     `ALTER TABLE problem_statements ADD COLUMN published_by_email TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE problem_statements ADD COLUMN published_at TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE project_submissions ADD COLUMN pptx_filename TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE project_submissions ADD COLUMN pptx_data TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE project_submissions ADD COLUMN pptx_size INTEGER NOT NULL DEFAULT 0`,
   ];
   for (const sql of psAlterColumns) {
     try {

@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { AutocompleteInput } from './AutocompleteInput';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { CustomSelect } from './CustomSelect';
 import { StudentDashboard } from './StudentDashboard';
 import {
@@ -39,6 +40,8 @@ import {
   createProblemStatement,
   createRegistrationOption,
   deleteAdminUser,
+  deleteOfficialGuidelines,
+  deleteOfficialIdeaPpt,
   deleteProblemStatement,
   deleteRegistrationOption,
   fetchAdminProblemStatements,
@@ -46,8 +49,11 @@ import {
   fetchAuditLogs,
   fetchCurrentUser,
   fetchNextProblemStatementId,
+  fetchOfficialGuidelinesInfo,
+  fetchOfficialIdeaPptInfo,
   fetchRegistrationOptions,
   fetchTeams,
+  OfficialIdeaPptInfo,
   ProblemStatementCategory,
   ProblemStatementInput,
   ProblemStatementRecord,
@@ -57,9 +63,11 @@ import {
   updateAdminUserRole,
   updateProblemStatement,
   updateRegistrationOption,
+  uploadOfficialGuidelines,
+  uploadOfficialIdeaPpt,
 } from '../lib/api';
 
-type DashboardTab = 'teams' | 'problems' | 'options' | 'admins' | 'audit';
+type DashboardTab = 'teams' | 'problems' | 'options' | 'pptx' | 'admins' | 'audit';
 
 const EMPTY_PS_FORM: ProblemStatementInput = {
   psId: '',
@@ -130,6 +138,29 @@ export const DashboardPage: React.FC = () => {
   const [newRoleValue, setNewRoleValue] = useState('');
   const [editingOptionId, setEditingOptionId] = useState<number | null>(null);
   const [editingOptionValue, setEditingOptionValue] = useState('');
+  const [ideaPptInfo, setIdeaPptInfo] = useState<OfficialIdeaPptInfo>({ available: false });
+  const [uploadingIdeaPpt, setUploadingIdeaPpt] = useState(false);
+  const [guidelinesInfo, setGuidelinesInfo] = useState<OfficialIdeaPptInfo>({ available: false });
+  const [uploadingGuidelines, setUploadingGuidelines] = useState(false);
+
+  const loadIdeaPptInfo = useCallback(async () => {
+    try {
+      const [ppt, guide] = await Promise.all([
+        fetchOfficialIdeaPptInfo(),
+        fetchOfficialGuidelinesInfo(),
+      ]);
+      setIdeaPptInfo(ppt);
+      setGuidelinesInfo(guide);
+    } catch {
+      // Ignore if backend not restarted yet
+    }
+  }, []);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   const loadRegistrationOptions = useCallback(async () => {
     try {
@@ -197,6 +228,7 @@ export const DashboardPage: React.FC = () => {
           fetchAdminUsers(),
           loadProblemStatements(),
           loadRegistrationOptions(),
+          loadIdeaPptInfo(),
         ]);
         setAdminUsers(users);
       }
@@ -327,6 +359,10 @@ export const DashboardPage: React.FC = () => {
     options: {
       title: 'Courses & Departments',
       subtitle: 'Add, update, or remove Course Types and Department Codes shown on the registration form.',
+    },
+    pptx: {
+      title: 'Idea PPT & Guidelines',
+      subtitle: 'Upload the official .pptx template and Guidelines .pdf for participants on the landing page.',
     },
     admins: {
       title: 'Admins & RBAC',
@@ -474,23 +510,22 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  const handleDeletePs = async (item: ProblemStatementRecord) => {
-    if (!window.confirm(`Delete problem statement "${item.psId} — ${item.title}"?`)) {
-      return;
-    }
-    setActionMsg(null);
-    setError(null);
-    try {
-      await deleteProblemStatement(item.id);
-      setActionMsg(`Deleted problem statement ${item.psId}.`);
-      await loadProblemStatements();
-      if (isDeveloper) {
-        const logs = await fetchAuditLogs();
-        setAuditLogs(logs);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to delete problem statement.');
-    }
+  const handleDeletePs = (item: ProblemStatementRecord) => {
+    setDeleteTarget({
+      title: `Delete ${item.psId}?`,
+      description: `This will permanently remove "${item.title}" from the portal.`,
+      onConfirm: async () => {
+        setActionMsg(null);
+        setError(null);
+        await deleteProblemStatement(item.id);
+        setActionMsg(`Deleted problem statement ${item.psId}.`);
+        await loadProblemStatements();
+        if (isDeveloper) {
+          const logs = await fetchAuditLogs();
+          setAuditLogs(logs);
+        }
+      },
+    });
   };
 
   const handleSignOut = () => {
@@ -642,6 +677,30 @@ export const DashboardPage: React.FC = () => {
                     }`}
                   >
                     {courseOptions.length + departmentOptions.length + teamRoleOptions.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pptx')}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                    activeTab === 'pptx'
+                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Download className={`w-4 h-4 ${activeTab === 'pptx' ? 'text-[#E85D3F]' : ''}`} />
+                    PPT &amp; Guidelines
+                  </span>
+                  <span
+                    className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                      ideaPptInfo.available || guidelinesInfo.available
+                        ? 'bg-[#E9F3EF] text-[#215747]'
+                        : 'bg-[#EFE9DE] text-[#635B52]'
+                    }`}
+                  >
+                    {(ideaPptInfo.available ? 1 : 0) + (guidelinesInfo.available ? 1 : 0)}/2
                   </span>
                 </button>
               </>
@@ -1517,22 +1576,19 @@ export const DashboardPage: React.FC = () => {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={async () => {
-                                      if (!window.confirm(`Delete "${opt.value}"?`)) return;
-                                      setError(null);
-                                      setActionMsg(null);
-                                      try {
-                                        await deleteRegistrationOption(opt.id);
-                                        setActionMsg(`Deleted "${opt.value}".`);
-                                        await loadRegistrationOptions();
-                                      } catch (err) {
-                                        setError(
-                                          err instanceof Error
-                                            ? err.message
-                                            : 'Unable to delete option.'
-                                        );
-                                      }
-                                    }}
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        title: `Delete "${opt.value}"?`,
+                                        description: `This will remove "${opt.value}" from the ${group.title.toLowerCase()} list.`,
+                                        onConfirm: async () => {
+                                          setError(null);
+                                          setActionMsg(null);
+                                          await deleteRegistrationOption(opt.id);
+                                          setActionMsg(`Deleted "${opt.value}".`);
+                                          await loadRegistrationOptions();
+                                        },
+                                      })
+                                    }
                                     className="p-1.5 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] cursor-pointer transition-colors"
                                     title="Delete"
                                   >
@@ -1548,6 +1604,354 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* TAB: OFFICIAL IDEA PPT & GUIDELINES */}
+          {activeTab === 'pptx' && canManageTeams && (
+            <div className="space-y-6">
+              <div className="grid lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+                <div className="flex items-start gap-3 pb-4 border-b border-[#EFE9DE]">
+                  <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                    <Download className="w-4 h-4 text-[#E85D3F]" />
+                  </div>
+                  <div>
+                    <h2 className="font-display font-bold text-base text-[#171412]">
+                      Upload Official Idea PPT (.PPTX)
+                    </h2>
+                    <p className="text-xs text-[#635B52] mt-0.5">
+                      Participants can download this presentation template directly from the
+                      landing page.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-[#DFD7C8] hover:border-[#E85D3F] bg-[#FAF7F2] p-8 text-center cursor-pointer transition-colors">
+                  {uploadingIdeaPpt ? (
+                    <Loader2 className="w-7 h-7 text-[#E85D3F] animate-spin" />
+                  ) : (
+                    <Plus className="w-7 h-7 text-[#E85D3F]" />
+                  )}
+                  <div className="text-sm font-semibold text-[#171412]">
+                    {uploadingIdeaPpt
+                      ? 'Uploading .pptx template...'
+                      : 'Click to select and upload a .pptx file'}
+                  </div>
+                  <span className="font-mono-code text-[11px] text-[#8C8275]">
+                    PowerPoint .pptx only &bull; max 15 MB
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    disabled={uploadingIdeaPpt}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setError(null);
+                      setActionMsg(null);
+                      if (!file.name.toLowerCase().endsWith('.pptx')) {
+                        setError('Only PowerPoint (.pptx) files are allowed.');
+                        e.target.value = '';
+                        return;
+                      }
+                      if (file.size > 15 * 1024 * 1024) {
+                        setError('PPTX file must be 15 MB or smaller.');
+                        e.target.value = '';
+                        return;
+                      }
+                      setUploadingIdeaPpt(true);
+                      const reader = new FileReader();
+                      reader.onload = async () => {
+                        try {
+                          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                          const res = await uploadOfficialIdeaPpt(file.name, dataUrl);
+                          setActionMsg(`Uploaded official Idea PPT "${res.filename}".`);
+                          await loadIdeaPptInfo();
+                          if (isDeveloper) {
+                            const logs = await fetchAuditLogs();
+                            setAuditLogs(logs);
+                          }
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Unable to upload .pptx file.'
+                          );
+                        } finally {
+                          setUploadingIdeaPpt(false);
+                          e.target.value = '';
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+                <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#EFE9DE]">
+                  <div>
+                    <h2 className="font-display font-bold text-base text-[#171412]">
+                      Currently Published Template
+                    </h2>
+                    <p className="text-xs text-[#635B52]">
+                      Active file served to participants on the Idea PPT page.
+                    </p>
+                  </div>
+                  <span
+                    className={`font-mono-code text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                      ideaPptInfo.available
+                        ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                        : 'bg-[#F4EFE6] border-[#E4DDD0] text-[#635B52]'
+                    }`}
+                  >
+                    {ideaPptInfo.available ? 'Live on Landing Page' : 'Not Uploaded'}
+                  </span>
+                </div>
+
+                {!ideaPptInfo.available ? (
+                  <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-8 text-center text-xs text-[#8C8275]">
+                    No .pptx template uploaded yet. Upload one on the left to make it available to
+                    participants.
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                          Filename
+                        </span>
+                        <span className="font-mono-code font-bold text-[#171412]">
+                          {ideaPptInfo.filename}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                          File Size
+                        </span>
+                        <span className="font-mono-code font-semibold text-[#171412]">
+                          {((ideaPptInfo.fileSize ?? 0) / 1024).toFixed(1)} KB
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                          Updated
+                        </span>
+                        <span className="text-[#635B52]">
+                          {ideaPptInfo.updatedAt
+                            ? new Date(ideaPptInfo.updatedAt).toLocaleString('en-IN')
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <a
+                        href="/api/public/idea-ppt/download"
+                        download={ideaPptInfo.filename || 'Official-Idea-Presentation.pptx'}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download Template
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget({
+                            title: 'Remove Official Idea PPT?',
+                            description: `This will remove "${ideaPptInfo.filename}" from the landing page.`,
+                            onConfirm: async () => {
+                              setError(null);
+                              setActionMsg(null);
+                              await deleteOfficialIdeaPpt();
+                              setActionMsg('Removed official Idea PPT template.');
+                              await loadIdeaPptInfo();
+                            },
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] hover:bg-[#F9E0D8] text-xs font-semibold cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+              {/* Official Guidelines (.PDF) */}
+              <div className="grid lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+                  <div className="flex items-start gap-3 pb-4 border-b border-[#EFE9DE]">
+                    <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4 text-[#E85D3F]" />
+                    </div>
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        Upload Official Guidelines (.PDF)
+                      </h2>
+                      <p className="text-xs text-[#635B52] mt-0.5">
+                        Participants can open and download this PDF from the Institute Guidelines
+                        page.
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-[#DFD7C8] hover:border-[#E85D3F] bg-[#FAF7F2] p-8 text-center cursor-pointer transition-colors">
+                    {uploadingGuidelines ? (
+                      <Loader2 className="w-7 h-7 text-[#E85D3F] animate-spin" />
+                    ) : (
+                      <Plus className="w-7 h-7 text-[#E85D3F]" />
+                    )}
+                    <div className="text-sm font-semibold text-[#171412]">
+                      {uploadingGuidelines
+                        ? 'Uploading Guidelines PDF...'
+                        : 'Click to select and upload a .pdf file'}
+                    </div>
+                    <span className="font-mono-code text-[11px] text-[#8C8275]">
+                      PDF (.pdf) only &bull; max 15 MB
+                    </span>
+                    <input
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      disabled={uploadingGuidelines}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setError(null);
+                        setActionMsg(null);
+                        if (!file.name.toLowerCase().endsWith('.pdf')) {
+                          setError('Only PDF (.pdf) files are allowed for Guidelines.');
+                          e.target.value = '';
+                          return;
+                        }
+                        if (file.size > 15 * 1024 * 1024) {
+                          setError('Guidelines PDF must be 15 MB or smaller.');
+                          e.target.value = '';
+                          return;
+                        }
+                        setUploadingGuidelines(true);
+                        const reader = new FileReader();
+                        reader.onload = async () => {
+                          try {
+                            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                            const res = await uploadOfficialGuidelines(file.name, dataUrl);
+                            setActionMsg(`Uploaded official Guidelines "${res.filename}".`);
+                            await loadIdeaPptInfo();
+                            if (isDeveloper) {
+                              const logs = await fetchAuditLogs();
+                              setAuditLogs(logs);
+                            }
+                          } catch (err) {
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Unable to upload Guidelines PDF.'
+                            );
+                          } finally {
+                            setUploadingGuidelines(false);
+                            e.target.value = '';
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <div className="lg:col-span-6 paper-card rounded-2xl p-6 space-y-5">
+                  <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#EFE9DE]">
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        Currently Published Guidelines
+                      </h2>
+                      <p className="text-xs text-[#635B52]">
+                        Active PDF served to participants on the Guidelines page.
+                      </p>
+                    </div>
+                    <span
+                      className={`font-mono-code text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                        guidelinesInfo.available
+                          ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                          : 'bg-[#F4EFE6] border-[#E4DDD0] text-[#635B52]'
+                      }`}
+                    >
+                      {guidelinesInfo.available ? 'Live on Landing Page' : 'Not Uploaded'}
+                    </span>
+                  </div>
+
+                  {!guidelinesInfo.available ? (
+                    <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-8 text-center text-xs text-[#8C8275]">
+                      No Guidelines PDF uploaded yet. Upload one on the left to publish it.
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                            Filename
+                          </span>
+                          <span className="font-mono-code font-bold text-[#171412]">
+                            {guidelinesInfo.filename}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                            File Size
+                          </span>
+                          <span className="font-mono-code font-semibold text-[#171412]">
+                            {((guidelinesInfo.fileSize ?? 0) / 1024).toFixed(1)} KB
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                            Updated
+                          </span>
+                          <span className="text-[#635B52]">
+                            {guidelinesInfo.updatedAt
+                              ? new Date(guidelinesInfo.updatedAt).toLocaleString('en-IN')
+                              : '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <a
+                          href="/api/public/guidelines/download"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Open Guidelines PDF
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              title: 'Remove Official Guidelines?',
+                              description: `This will remove "${guidelinesInfo.filename}" from the landing page.`,
+                              onConfirm: async () => {
+                                setError(null);
+                                setActionMsg(null);
+                                await deleteOfficialGuidelines();
+                                setActionMsg('Removed official Guidelines PDF.');
+                                await loadIdeaPptInfo();
+                              },
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] hover:bg-[#F9E0D8] text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -2211,6 +2615,26 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        title={deleteTarget?.title || 'Confirm Delete'}
+        description={deleteTarget?.description || ''}
+        loading={deletingItem}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeletingItem(true);
+          try {
+            await deleteTarget.onConfirm();
+            setDeleteTarget(null);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : 'Delete failed.');
+            setDeleteTarget(null);
+          } finally {
+            setDeletingItem(false);
+          }
+        }}
+      />
     </div>
   );
 };

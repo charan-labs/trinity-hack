@@ -17,6 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { CustomSelect } from './CustomSelect';
 import {
   addTeamMember,
@@ -71,6 +72,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [memberForm, setMemberForm] = useState<TeamMemberInput>(EMPTY_MEMBER_FORM);
   const [memberModalError, setMemberModalError] = useState<string | null>(null);
   const [savingMember, setSavingMember] = useState(false);
+  const [memberToDelete, setMemberToDelete] = useState<TeamMemberRecord | null>(null);
+  const [deletingMember, setDeletingMember] = useState(false);
 
   // Project submission state
   const [publishedProblems, setPublishedProblems] = useState<ProblemStatementRecord[]>([]);
@@ -199,16 +202,25 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     }
   };
 
-  const handleDeleteMember = async (m: TeamMemberRecord) => {
-    if (!window.confirm(`Remove "${m.fullName}" from your team?`)) return;
+  const handleDeleteMember = (m: TeamMemberRecord) => {
+    setMemberToDelete(m);
+  };
+
+  const confirmDeleteMember = async () => {
+    if (!memberToDelete) return;
+    setDeletingMember(true);
     setActionMsg(null);
     setError(null);
     try {
-      await deleteTeamMember(m.id);
-      setActionMsg(`Removed "${m.fullName}" from your team.`);
+      await deleteTeamMember(memberToDelete.id);
+      setActionMsg(`Removed "${memberToDelete.fullName}" from your team.`);
+      setMemberToDelete(null);
       await loadStudentData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to remove team member.');
+      setMemberToDelete(null);
+    } finally {
+      setDeletingMember(false);
     }
   };
 
@@ -1035,6 +1047,15 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        open={Boolean(memberToDelete)}
+        title={`Remove "${memberToDelete?.fullName || ''}"?`}
+        description="This member will be removed from your team roster."
+        confirmLabel="Remove Member"
+        loading={deletingMember}
+        onCancel={() => setMemberToDelete(null)}
+        onConfirm={() => void confirmDeleteMember()}
+      />
     </div>
   );
 };

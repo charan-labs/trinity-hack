@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,16 +7,30 @@ import {
   Presentation,
 } from 'lucide-react';
 import { PPT_SLIDE_SPECS } from '../data/hackathonData';
+import { fetchOfficialIdeaPptInfo, OfficialIdeaPptInfo } from '../lib/api';
 
 const PPT_RULES = [
-  { title: 'Max 6 Slides', desc: 'Keep your deck concise within the 6-slide SIH 2026 structure.' },
-  { title: 'PDF Format ≤ 10 MB', desc: 'Export as PDF before uploading to the TRINITY HACK portal.' },
-  { title: 'PS Code on Slide 01', desc: 'Clearly display your Problem Statement Code (e.g., TH-SW-01).' },
+  { title: 'Max 6 Slides', desc: 'Keep your deck concise within the 6-slide presentation structure.' },
+  {
+    title: 'PDF Format ≤ 3 MB',
+    desc: 'Export as PDF (max 3 MB) before uploading to the TRINITY HACK Student Dashboard.',
+  },
+  {
+    title: 'PS ID on Slide 01',
+    desc: 'Clearly display your Problem Statement ID (e.g., TH2K26-PS-001).',
+  },
 ];
 
 export const IdeaPptPage: React.FC = () => {
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
+  const [ideaPptInfo, setIdeaPptInfo] = useState<OfficialIdeaPptInfo>({ available: false });
   const activeSlide = PPT_SLIDE_SPECS[activeSlideIdx];
+
+  useEffect(() => {
+    void fetchOfficialIdeaPptInfo()
+      .then((info) => setIdeaPptInfo(info))
+      .catch(() => setIdeaPptInfo({ available: false }));
+  }, []);
 
   return (
     <section
@@ -39,16 +53,21 @@ export const IdeaPptPage: React.FC = () => {
             </p>
           </div>
 
-          <a
-            href="/docs/SIH-2026-Idea-Presentation-Template.pptx"
-            target="_blank"
-            rel="noopener noreferrer"
-            download="SIH-2026-Idea-Presentation-Template.pptx"
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold transition-colors shadow-xs self-start lg:self-auto"
-          >
-            <Download className="w-4 h-4" />
-            Download Official Idea PPT (.PPTX)
-          </a>
+          {ideaPptInfo.available ? (
+            <a
+              href="/api/public/idea-ppt/download"
+              download={ideaPptInfo.filename || 'Official-Idea-Presentation.pptx'}
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold transition-colors shadow-xs self-start lg:self-auto"
+            >
+              <Download className="w-4 h-4" />
+              Download Official Idea PPT (.PPTX)
+            </a>
+          ) : (
+            <span className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#F4EFE6] border border-[#E4DDD0] text-[#8C8275] text-xs font-semibold self-start lg:self-auto">
+              <Download className="w-4 h-4" />
+              Official PPTX Coming Soon
+            </span>
+          )}
         </div>
 
         {/* Presentation Studio Viewer */}

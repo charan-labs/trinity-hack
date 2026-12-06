@@ -357,6 +357,9 @@ export interface ProjectSubmissionRecord {
   pdfFilename: string;
   pdfSize: number;
   hasPdf: boolean;
+  pptxFilename?: string;
+  pptxSize?: number;
+  hasPptx?: boolean;
   submittedAt: string;
   updatedAt: string;
 }
@@ -408,6 +411,8 @@ export async function saveProjectSubmission(input: {
   proposedSolution: string;
   pdfFilename?: string;
   pdfData?: string;
+  pptxFilename?: string;
+  pptxData?: string;
 }): Promise<{ ok: boolean; updatedAt: string }> {
   return apiFetch<{ ok: boolean; updatedAt: string }>('/api/team/submission', {
     method: 'POST',
@@ -425,6 +430,21 @@ export async function fetchSubmissionPdfBlob(teamId?: string): Promise<Blob> {
     throw new Error('Unable to load uploaded PDF.');
   }
   return res.blob();
+}
+
+export interface PublicPptxSubmission {
+  teamId: string;
+  teamName: string;
+  psId: string;
+  psTitle: string;
+  pptxFilename: string;
+  pptxSize: number;
+  updatedAt: string;
+}
+
+export async function fetchPublicPptxSubmissions(): Promise<PublicPptxSubmission[]> {
+  const data = await apiFetch<{ items: PublicPptxSubmission[] }>('/api/public/submissions/pptx');
+  return Array.isArray(data.items) ? data.items : [];
 }
 
 export interface TeamDetailsResponse {
@@ -475,6 +495,60 @@ export async function updateRegistrationOption(id: number, value: string): Promi
 
 export async function deleteRegistrationOption(id: number): Promise<void> {
   await apiFetch<{ ok: boolean }>(`/api/admin/registration-options/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export interface OfficialIdeaPptInfo {
+  available: boolean;
+  filename?: string;
+  fileSize?: number;
+  uploadedByEmail?: string;
+  updatedAt?: string;
+}
+
+export async function fetchOfficialIdeaPptInfo(): Promise<OfficialIdeaPptInfo> {
+  return apiFetch<OfficialIdeaPptInfo>('/api/public/idea-ppt');
+}
+
+export async function uploadOfficialIdeaPpt(
+  filename: string,
+  fileData: string
+): Promise<{ ok: boolean; filename: string; fileSize: number; updatedAt: string }> {
+  return apiFetch<{ ok: boolean; filename: string; fileSize: number; updatedAt: string }>(
+    '/api/admin/idea-ppt',
+    {
+      method: 'POST',
+      body: JSON.stringify({ filename, fileData }),
+    }
+  );
+}
+
+export async function deleteOfficialIdeaPpt(): Promise<void> {
+  await apiFetch<{ ok: boolean }>('/api/admin/idea-ppt', {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchOfficialGuidelinesInfo(): Promise<OfficialIdeaPptInfo> {
+  return apiFetch<OfficialIdeaPptInfo>('/api/public/guidelines');
+}
+
+export async function uploadOfficialGuidelines(
+  filename: string,
+  fileData: string
+): Promise<{ ok: boolean; filename: string; fileSize: number; updatedAt: string }> {
+  return apiFetch<{ ok: boolean; filename: string; fileSize: number; updatedAt: string }>(
+    '/api/admin/guidelines',
+    {
+      method: 'POST',
+      body: JSON.stringify({ filename, fileData }),
+    }
+  );
+}
+
+export async function deleteOfficialGuidelines(): Promise<void> {
+  await apiFetch<{ ok: boolean }>('/api/admin/guidelines', {
     method: 'DELETE',
   });
 }

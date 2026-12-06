@@ -1384,7 +1384,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [{ type: 'text', value: actor.teamId }],
         },
         {
-          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution, pdf_filename, pdf_size, submitted_at, updated_at
+          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution,
+                       pdf_filename, pdf_size, pptx_filename, pptx_size, submitted_at, updated_at
                 FROM project_submissions WHERE team_id = ?`,
           args: [{ type: 'text', value: actor.teamId }],
         },
@@ -1419,6 +1420,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
             pdfFilename: String(subRow.pdf_filename ?? ''),
             pdfSize: Number(subRow.pdf_size ?? 0),
             hasPdf: Boolean(subRow.pdf_filename),
+            pptxFilename: String(subRow.pptx_filename ?? ''),
+            pptxSize: Number(subRow.pptx_size ?? 0),
+            hasPptx: Boolean(subRow.pptx_filename),
             submittedAt: String(subRow.submitted_at),
             updatedAt: String(subRow.updated_at),
           }
@@ -1622,6 +1626,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const proposedSolution = String(body.proposedSolution ?? '').trim();
       const pdfFilename = String(body.pdfFilename ?? '').trim();
       const pdfData = String(body.pdfData ?? '').trim();
+      const pptxFilename = String(body.pptxFilename ?? '').trim();
+      const pptxData = String(body.pptxData ?? '').trim();
 
       if (!psId) {
         sendJson(res, 400, { error: 'Please select a published Problem Statement.' });
@@ -1640,7 +1646,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [{ type: 'text', value: psId }],
         },
         {
-          sql: `SELECT id, pdf_filename, pdf_data, pdf_size, submitted_at FROM project_submissions WHERE team_id = ?`,
+          sql: `SELECT id, pdf_filename, pdf_data, pdf_size, pptx_filename, pptx_data, pptx_size, submitted_at
+                FROM project_submissions WHERE team_id = ?`,
           args: [{ type: 'text', value: actor.teamId }],
         },
       ]);
@@ -1655,6 +1662,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       let finalPdfFilename = existingSub ? String(existingSub.pdf_filename ?? '') : '';
       let finalPdfData = existingSub ? String(existingSub.pdf_data ?? '') : '';
       let finalPdfSize = existingSub ? Number(existingSub.pdf_size ?? 0) : 0;
+      let finalPptxFilename = existingSub ? String(existingSub.pptx_filename ?? '') : '';
+      let finalPptxData = existingSub ? String(existingSub.pptx_data ?? '') : '';
+      let finalPptxSize = existingSub ? Number(existingSub.pptx_size ?? 0) : 0;
 
       if (pdfData) {
         if (!pdfFilename.toLowerCase().endsWith('.pdf')) {
@@ -1686,13 +1696,35 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
 
+      if (pptxData) {
+        if (!pptxFilename.toLowerCase().endsWith('.pptx')) {
+          sendJson(res, 400, { error: 'Only PowerPoint (.pptx) files are allowed.' });
+          return;
+        }
+        const cleanPptxBase64 = pptxData.replace(/^data:[^;]+;base64,/, '');
+        const pptxBuffer = Buffer.from(cleanPptxBase64, 'base64');
+        if (pptxBuffer.byteLength === 0 || pptxBuffer.byteLength > 10 * 1024 * 1024) {
+          sendJson(res, 400, { error: 'Project PPTX must be between 1 byte and 10 MB.' });
+          return;
+        }
+        if (pptxBuffer[0] !== 0x50 || pptxBuffer[1] !== 0x4b) {
+          sendJson(res, 400, { error: 'Invalid file content. Only valid .pptx files are accepted.' });
+          return;
+        }
+        finalPptxFilename = `${actor.teamId}.pptx`;
+        finalPptxData = cleanPptxBase64;
+        finalPptxSize = pptxBuffer.byteLength;
+      }
+
       const now = new Date().toISOString();
       if (existingSub) {
         await dbExecute([
           {
             sql: `UPDATE project_submissions
                   SET ps_id = ?, ps_title = ?, proposed_solution = ?,
-                      pdf_filename = ?, pdf_data = ?, pdf_size = ?, updated_at = ?
+                      pdf_filename = ?, pdf_data = ?, pdf_size = ?,
+                      pptx_filename = ?, pptx_data = ?, pptx_size = ?,
+                      updated_at = ?
                   WHERE team_id = ?`,
             args: [
               { type: 'text', value: String(psRow.ps_id) },
@@ -1701,6 +1733,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
               { type: 'text', value: finalPdfFilename },
               { type: 'text', value: finalPdfData },
               { type: 'integer', value: String(finalPdfSize) },
+              { type: 'text', value: finalPptxFilename },
+              { type: 'text', value: finalPptxData },
+              { type: 'integer', value: String(finalPptxSize) },
               { type: 'text', value: now },
               { type: 'text', value: actor.teamId },
             ],
@@ -1710,8 +1745,11 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         await dbExecute([
           {
             sql: `INSERT INTO project_submissions
-                  (team_id, ps_id, ps_title, proposed_solution, pdf_filename, pdf_data, pdf_size, submitted_at, updated_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  (team_id, ps_id, ps_title, proposed_solution,
+                   pdf_filename, pdf_data, pdf_size,
+                   pptx_filename, pptx_data, pptx_size,
+                   submitted_at, updated_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             args: [
               { type: 'text', value: actor.teamId },
               { type: 'text', value: String(psRow.ps_id) },
@@ -1720,6 +1758,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
               { type: 'text', value: finalPdfFilename },
               { type: 'text', value: finalPdfData },
               { type: 'integer', value: String(finalPdfSize) },
+              { type: 'text', value: finalPptxFilename },
+              { type: 'text', value: finalPptxData },
+              { type: 'integer', value: String(finalPptxSize) },
               { type: 'text', value: now },
               { type: 'text', value: now },
             ],
@@ -1774,6 +1815,399 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
+    // Public: Get official Idea PPT (.pptx) metadata
+    if (req.method === 'GET' && pathname === '/api/public/idea-ppt') {
+      const resDb = await dbExecute([
+        `SELECT filename, file_size, uploaded_by_email, updated_at
+         FROM official_templates WHERE key = 'IDEA_PPT'`,
+      ]);
+      const row = mapRows(resDb[0])[0];
+      if (!row) {
+        sendJson(res, 200, { available: false });
+        return;
+      }
+      sendJson(res, 200, {
+        available: true,
+        filename: String(row.filename),
+        fileSize: Number(row.file_size ?? 0),
+        uploadedByEmail: String(row.uploaded_by_email ?? ''),
+        updatedAt: String(row.updated_at),
+      });
+      return;
+    }
+
+    // Public: Download official Idea PPT (.pptx) uploaded from Admin Dashboard
+    if (req.method === 'GET' && pathname === '/api/public/idea-ppt/download') {
+      const resDb = await dbExecute([
+        `SELECT filename, file_data FROM official_templates WHERE key = 'IDEA_PPT'`,
+      ]);
+      const row = mapRows(resDb[0])[0];
+      if (!row || !row.file_data) {
+        sendJson(res, 404, { error: 'Official Idea PPT (.pptx) has not been uploaded yet.' });
+        return;
+      }
+      const pptxBuffer = Buffer.from(String(row.file_data), 'base64');
+      const safeName = String(row.filename || 'Official-Idea-Presentation.pptx').replace(
+        /[^A-Za-z0-9._-]/g,
+        '_'
+      );
+      res.writeHead(200, {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'Content-Disposition': `attachment; filename="${safeName}"`,
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(pptxBuffer);
+      return;
+    }
+
+    // Admin/Developer: Upload or replace official Idea PPT (.pptx)
+    if (req.method === 'POST' && pathname === '/api/admin/idea-ppt') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can upload Idea PPT.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const filename = String(body.filename ?? '').trim();
+      const fileData = String(body.fileData ?? '').trim();
+      if (!filename || !filename.toLowerCase().endsWith('.pptx')) {
+        sendJson(res, 400, { error: 'Only PowerPoint (.pptx) files are allowed.' });
+        return;
+      }
+      if (!fileData) {
+        sendJson(res, 400, { error: 'Please select a .pptx file to upload.' });
+        return;
+      }
+
+      const cleanBase64 = fileData.replace(/^data:[^;]+;base64,/, '');
+      const buffer = Buffer.from(cleanBase64, 'base64');
+      if (buffer.byteLength === 0 || buffer.byteLength > 15 * 1024 * 1024) {
+        sendJson(res, 400, { error: 'PPTX file must be between 1 byte and 15 MB.' });
+        return;
+      }
+      if (buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
+        sendJson(res, 400, { error: 'Invalid file content. Only valid .pptx files are accepted.' });
+        return;
+      }
+
+      const safeFilename = filename.replace(/[^A-Za-z0-9._-]/g, '_');
+      const now = new Date().toISOString();
+      await dbExecute([
+        {
+          sql: `INSERT INTO official_templates (key, filename, file_data, file_size, uploaded_by_email, updated_at)
+                VALUES ('IDEA_PPT', ?, ?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                  filename = excluded.filename,
+                  file_data = excluded.file_data,
+                  file_size = excluded.file_size,
+                  uploaded_by_email = excluded.uploaded_by_email,
+                  updated_at = excluded.updated_at`,
+          args: [
+            { type: 'text', value: safeFilename },
+            { type: 'text', value: cleanBase64 },
+            { type: 'integer', value: String(buffer.byteLength) },
+            { type: 'text', value: actor.email },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPLOAD_IDEA_PPT',
+        target: safeFilename,
+        details: `Uploaded official Idea PPT (${(buffer.byteLength / 1024).toFixed(1)} KB).`,
+      });
+
+      sendJson(res, 200, {
+        ok: true,
+        filename: safeFilename,
+        fileSize: buffer.byteLength,
+        updatedAt: now,
+      });
+      return;
+    }
+
+    // Admin/Developer: Remove official Idea PPT (.pptx)
+    if (req.method === 'DELETE' && pathname === '/api/admin/idea-ppt') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can delete Idea PPT.' });
+        return;
+      }
+
+      await dbExecute([`DELETE FROM official_templates WHERE key = 'IDEA_PPT'`]);
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'DELETE_IDEA_PPT',
+        target: 'IDEA_PPT',
+        details: 'Removed official Idea PPT template.',
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Public: Get official Guidelines PDF metadata
+    if (req.method === 'GET' && pathname === '/api/public/guidelines') {
+      const resDb = await dbExecute([
+        `SELECT filename, file_size, uploaded_by_email, updated_at
+         FROM official_templates WHERE key = 'GUIDELINES'`,
+      ]);
+      const row = mapRows(resDb[0])[0];
+      if (!row) {
+        sendJson(res, 200, { available: false });
+        return;
+      }
+      sendJson(res, 200, {
+        available: true,
+        filename: String(row.filename),
+        fileSize: Number(row.file_size ?? 0),
+        uploadedByEmail: String(row.uploaded_by_email ?? ''),
+        updatedAt: String(row.updated_at),
+      });
+      return;
+    }
+
+    // Public: View/Download official Guidelines PDF uploaded from Admin Dashboard
+    if (req.method === 'GET' && pathname === '/api/public/guidelines/download') {
+      const resDb = await dbExecute([
+        `SELECT filename, file_data FROM official_templates WHERE key = 'GUIDELINES'`,
+      ]);
+      const row = mapRows(resDb[0])[0];
+      if (!row || !row.file_data) {
+        sendJson(res, 404, { error: 'Official Guidelines PDF has not been uploaded yet.' });
+        return;
+      }
+      const pdfBuffer = Buffer.from(String(row.file_data), 'base64');
+      const safeName = String(row.filename || 'Official-Institute-Guidelines.pdf').replace(
+        /[^A-Za-z0-9._-]/g,
+        '_'
+      );
+      res.writeHead(200, {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="${safeName}"`,
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(pdfBuffer);
+      return;
+    }
+
+    // Admin/Developer: Upload or replace official Guidelines PDF
+    if (req.method === 'POST' && pathname === '/api/admin/guidelines') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can upload Guidelines.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const filename = String(body.filename ?? '').trim();
+      const fileData = String(body.fileData ?? '').trim();
+      if (!filename || !filename.toLowerCase().endsWith('.pdf')) {
+        sendJson(res, 400, { error: 'Only PDF (.pdf) files are allowed.' });
+        return;
+      }
+      if (!fileData) {
+        sendJson(res, 400, { error: 'Please select a .pdf file to upload.' });
+        return;
+      }
+
+      const cleanBase64 = fileData.replace(/^data:application\/pdf;base64,/, '');
+      const buffer = Buffer.from(cleanBase64, 'base64');
+      if (buffer.byteLength === 0 || buffer.byteLength > 15 * 1024 * 1024) {
+        sendJson(res, 400, { error: 'Guidelines PDF must be between 1 byte and 15 MB.' });
+        return;
+      }
+      if (buffer.subarray(0, 5).toString('utf8') !== '%PDF-') {
+        sendJson(res, 400, { error: 'Invalid file content. Only valid PDF files are accepted.' });
+        return;
+      }
+
+      const safeFilename = filename.replace(/[^A-Za-z0-9._-]/g, '_');
+      const now = new Date().toISOString();
+      await dbExecute([
+        {
+          sql: `INSERT INTO official_templates (key, filename, file_data, file_size, uploaded_by_email, updated_at)
+                VALUES ('GUIDELINES', ?, ?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                  filename = excluded.filename,
+                  file_data = excluded.file_data,
+                  file_size = excluded.file_size,
+                  uploaded_by_email = excluded.uploaded_by_email,
+                  updated_at = excluded.updated_at`,
+          args: [
+            { type: 'text', value: safeFilename },
+            { type: 'text', value: cleanBase64 },
+            { type: 'integer', value: String(buffer.byteLength) },
+            { type: 'text', value: actor.email },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPLOAD_GUIDELINES',
+        target: safeFilename,
+        details: `Uploaded official Guidelines PDF (${(buffer.byteLength / 1024).toFixed(1)} KB).`,
+      });
+
+      sendJson(res, 200, {
+        ok: true,
+        filename: safeFilename,
+        fileSize: buffer.byteLength,
+        updatedAt: now,
+      });
+      return;
+    }
+
+    // Admin/Developer: Remove official Guidelines PDF
+    if (req.method === 'DELETE' && pathname === '/api/admin/guidelines') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can delete Guidelines.' });
+        return;
+      }
+
+      await dbExecute([`DELETE FROM official_templates WHERE key = 'GUIDELINES'`]);
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'DELETE_GUIDELINES',
+        target: 'GUIDELINES',
+        details: 'Removed official Guidelines PDF.',
+      });
+
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Team Leader / Admin / Developer / SPOC: Download uploaded Project PPTX
+    if (req.method === 'GET' && pathname === '/api/team/submission/pptx') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      const requestedTeamId = (url.searchParams.get('teamId') || '').trim();
+      const targetTeamId =
+        actor.role === 'TEAM_LEADER'
+          ? actor.teamId
+          : actor.role === 'DEVELOPER' || actor.role === 'ADMIN' || actor.role === 'SPOC'
+          ? requestedTeamId
+          : null;
+
+      if (!targetTeamId) {
+        sendJson(res, 403, { error: 'Forbidden.' });
+        return;
+      }
+
+      const subRes = await dbExecute([
+        {
+          sql: 'SELECT pptx_filename, pptx_data FROM project_submissions WHERE team_id = ?',
+          args: [{ type: 'text', value: targetTeamId }],
+        },
+      ]);
+      const row = mapRows(subRes[0])[0];
+      if (!row || !row.pptx_data) {
+        sendJson(res, 404, { error: 'Project PPTX not found.' });
+        return;
+      }
+
+      const pptxBuffer = Buffer.from(String(row.pptx_data), 'base64');
+      const safeName = String(row.pptx_filename || `${targetTeamId}.pptx`).replace(
+        /[^A-Za-z0-9._-]/g,
+        '_'
+      );
+      res.writeHead(200, {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'Content-Disposition': `attachment; filename="${safeName}"`,
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(pptxBuffer);
+      return;
+    }
+
+    // Public: List uploaded team PPTX presentations for landing page download
+    if (req.method === 'GET' && pathname === '/api/public/submissions/pptx') {
+      const resDb = await dbExecute([
+        `SELECT ps.team_id, rt.team_name, ps.ps_id, ps.ps_title,
+                ps.pptx_filename, ps.pptx_size, ps.updated_at
+         FROM project_submissions ps
+         LEFT JOIN registered_teams rt ON rt.team_id = ps.team_id
+         WHERE ps.pptx_filename != '' AND ps.pptx_data != ''
+         ORDER BY ps.updated_at DESC`,
+      ]);
+      const items = mapRows(resDb[0]).map((r) => ({
+        teamId: String(r.team_id),
+        teamName: String(r.team_name ?? r.team_id),
+        psId: String(r.ps_id),
+        psTitle: String(r.ps_title ?? ''),
+        pptxFilename: String(r.pptx_filename),
+        pptxSize: Number(r.pptx_size ?? 0),
+        updatedAt: String(r.updated_at),
+      }));
+      sendJson(res, 200, { items });
+      return;
+    }
+
+    // Public: Download a team's uploaded PPTX presentation from landing page
+    if (req.method === 'GET' && /^\/api\/public\/submissions\/[^/]+\/pptx$/.test(pathname)) {
+      const targetTeamId = decodeURIComponent(pathname.split('/')[4] || '').trim();
+      const subRes = await dbExecute([
+        {
+          sql: `SELECT pptx_filename, pptx_data FROM project_submissions
+                WHERE team_id = ? AND pptx_filename != '' AND pptx_data != ''`,
+          args: [{ type: 'text', value: targetTeamId }],
+        },
+      ]);
+      const row = mapRows(subRes[0])[0];
+      if (!row || !row.pptx_data) {
+        sendJson(res, 404, { error: 'Presentation PPTX not found.' });
+        return;
+      }
+      const pptxBuffer = Buffer.from(String(row.pptx_data), 'base64');
+      const safeName = String(row.pptx_filename || `${targetTeamId}.pptx`).replace(
+        /[^A-Za-z0-9._-]/g,
+        '_'
+      );
+      res.writeHead(200, {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'Content-Disposition': `attachment; filename="${safeName}"`,
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(pptxBuffer);
+      return;
+    }
+
     // Admin / Developer / SPOC / Team Leader (own): Get full team details, members, submission & PS
     if (req.method === 'GET' && /^\/api\/teams\/[^/]+\/details$/.test(pathname)) {
       const actor = await authenticateRequest(req);
@@ -1808,7 +2242,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [{ type: 'text', value: requestedTeamId }],
         },
         {
-          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution, pdf_filename, pdf_size, submitted_at, updated_at
+          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution,
+                       pdf_filename, pdf_size, pptx_filename, pptx_size, submitted_at, updated_at
                 FROM project_submissions WHERE team_id = ?`,
           args: [{ type: 'text', value: requestedTeamId }],
         },
@@ -1843,6 +2278,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
             pdfFilename: String(subRow.pdf_filename ?? ''),
             pdfSize: Number(subRow.pdf_size ?? 0),
             hasPdf: Boolean(subRow.pdf_filename),
+            pptxFilename: String(subRow.pptx_filename ?? ''),
+            pptxSize: Number(subRow.pptx_size ?? 0),
+            hasPptx: Boolean(subRow.pptx_filename),
             submittedAt: String(subRow.submitted_at),
             updatedAt: String(subRow.updated_at),
           }

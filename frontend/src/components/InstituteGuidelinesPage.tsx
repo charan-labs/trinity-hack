@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, BookOpen, ExternalLink, FileText, ShieldCheck } from 'lucide-react';
 import { INSTITUTE_GUIDELINES } from '../data/hackathonData';
+import { fetchOfficialGuidelinesInfo, OfficialIdeaPptInfo } from '../lib/api';
 
 const QUICK_STATS = [
   { value: '3–6 Members', label: 'Multidisciplinary Squad' },
@@ -10,6 +11,14 @@ const QUICK_STATS = [
 ];
 
 export const InstituteGuidelinesPage: React.FC = () => {
+  const [guidelinesInfo, setGuidelinesInfo] = useState<OfficialIdeaPptInfo>({ available: false });
+
+  useEffect(() => {
+    void fetchOfficialGuidelinesInfo()
+      .then((info) => setGuidelinesInfo(info))
+      .catch(() => setGuidelinesInfo({ available: false }));
+  }, []);
+
   return (
     <section
       id="guidelines-institutes"
@@ -31,16 +40,23 @@ export const InstituteGuidelinesPage: React.FC = () => {
             </p>
           </div>
 
-          <a
-            href="/docs/SIH-2026-Institute-Guidelines.pdf"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold transition-colors shadow-xs self-start lg:self-auto"
-          >
-            <FileText className="w-4 h-4" />
-            Open Official Guidelines PDF
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+          {guidelinesInfo.available ? (
+            <a
+              href="/api/public/guidelines/download"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold transition-colors shadow-xs self-start lg:self-auto"
+            >
+              <FileText className="w-4 h-4" />
+              Open Official Guidelines PDF
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          ) : (
+            <span className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#EFE9DE] border border-[#DFD7C8] text-[#8C8275] text-xs font-semibold self-start lg:self-auto">
+              <FileText className="w-4 h-4" />
+              Guidelines PDF Coming Soon
+            </span>
+          )}
         </div>
 
         {/* 2-Column Editorial Layout */}
