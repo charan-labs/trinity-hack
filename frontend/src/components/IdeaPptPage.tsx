@@ -7,29 +7,50 @@ import {
   Presentation,
 } from 'lucide-react';
 import { PPT_SLIDE_SPECS } from '../data/hackathonData';
-import { fetchOfficialIdeaPptInfo, OfficialIdeaPptInfo } from '../lib/api';
+import {
+  fetchOfficialIdeaPptInfo,
+  fetchSiteContent,
+  IdeaPptPageContent,
+  OfficialIdeaPptInfo,
+} from '../lib/api';
 
-const PPT_RULES = [
-  { title: 'Max 6 Slides', desc: 'Keep your deck concise within the 6-slide presentation structure.' },
-  {
-    title: 'PDF Format ≤ 3 MB',
-    desc: 'Export as PDF (max 3 MB) before uploading to the TRINITY HACK Student Dashboard.',
-  },
-  {
-    title: 'PS ID on Slide 01',
-    desc: 'Clearly display your Problem Statement ID (e.g., TH2K26-PS-001).',
-  },
-];
+const DEFAULT_IDEA_PPT_CONTENT: IdeaPptPageContent = {
+  title: 'Official Idea Presentation (PPT) Studio',
+  subtitle:
+    'Preview the mandatory 6-slide presentation format and download the official PowerPoint template for Round 1 screening.',
+  templateBadge: 'TRINITY HACK 2026 • Official Template',
+  slides: PPT_SLIDE_SPECS,
+  rules: [
+    { title: 'Max 6 Slides', desc: 'Keep your deck concise within the 6-slide presentation structure.' },
+    {
+      title: 'PDF Format ≤ 3 MB',
+      desc: 'Export as PDF (max 3 MB) before uploading to the TRINITY HACK Student Dashboard.',
+    },
+    {
+      title: 'PS ID on Slide 01',
+      desc: 'Clearly display your Problem Statement ID (e.g., TH2K26-PS-001).',
+    },
+  ],
+};
 
 export const IdeaPptPage: React.FC = () => {
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
   const [ideaPptInfo, setIdeaPptInfo] = useState<OfficialIdeaPptInfo>({ available: false });
-  const activeSlide = PPT_SLIDE_SPECS[activeSlideIdx];
+  const [pageContent, setPageContent] = useState<IdeaPptPageContent>(DEFAULT_IDEA_PPT_CONTENT);
+  const slides = pageContent.slides.length > 0 ? pageContent.slides : DEFAULT_IDEA_PPT_CONTENT.slides;
+  const activeSlide = slides[activeSlideIdx] ?? slides[0];
 
   useEffect(() => {
     void fetchOfficialIdeaPptInfo()
       .then((info) => setIdeaPptInfo(info))
       .catch(() => setIdeaPptInfo({ available: false }));
+    void fetchSiteContent<IdeaPptPageContent>('IDEA_PPT_PAGE')
+      .then((res) => {
+        if (res.found && res.content) {
+          setPageContent(res.content);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   return (
@@ -45,11 +66,10 @@ export const IdeaPptPage: React.FC = () => {
               Guidelines &bull; Idea PPT
             </span>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#171412] mt-2 tracking-tight">
-              Official Idea Presentation (PPT) Studio
+              {pageContent.title}
             </h1>
             <p className="text-[#635B52] mt-3 text-base leading-relaxed">
-              Preview the mandatory 6-slide SIH 2026 presentation format and download the official
-              PowerPoint template for Round 1 screening.
+              {pageContent.subtitle}
             </p>
           </div>
 
@@ -77,7 +97,7 @@ export const IdeaPptPage: React.FC = () => {
             <div className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275] px-1 mb-2">
               Slide Outline (01 &ndash; 06)
             </div>
-            {PPT_SLIDE_SPECS.map((slide, idx) => {
+            {slides.map((slide, idx) => {
               const isActive = idx === activeSlideIdx;
               return (
                 <button
@@ -117,10 +137,10 @@ export const IdeaPptPage: React.FC = () => {
             <div className="rounded-2xl bg-[#171412] text-[#F9F6F0] p-7 sm:p-10 flex-1 min-h-72 flex flex-col justify-between shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="font-mono-code text-xs font-semibold text-[#F5BD6E] uppercase tracking-wider">
-                  {activeSlide.slideNumber} / 06
+                  {activeSlide.slideNumber} / {String(slides.length).padStart(2, '0')}
                 </span>
                 <span className="font-mono-code text-[11px] text-[#A39A8E]">
-                  TRINITY HACK 2026 &bull; SIH Template
+                  {pageContent.templateBadge}
                 </span>
               </div>
 
@@ -135,7 +155,7 @@ export const IdeaPptPage: React.FC = () => {
 
               <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#2C2622]">
                 <div className="flex items-center gap-1.5 flex-1 max-w-xs">
-                  {PPT_SLIDE_SPECS.map((s, idx) => (
+                  {slides.map((s, idx) => (
                     <div
                       key={s.slideNumber}
                       className={`h-1.5 flex-1 rounded-full transition-colors ${
@@ -157,9 +177,9 @@ export const IdeaPptPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    disabled={activeSlideIdx === PPT_SLIDE_SPECS.length - 1}
+                    disabled={activeSlideIdx >= slides.length - 1}
                     onClick={() =>
-                      setActiveSlideIdx((i) => Math.min(PPT_SLIDE_SPECS.length - 1, i + 1))
+                      setActiveSlideIdx((i) => Math.min(slides.length - 1, i + 1))
                     }
                     className="p-2 rounded-lg bg-[#2C2622] text-[#F9F6F0] disabled:opacity-40 hover:bg-[#3A332E] cursor-pointer disabled:cursor-not-allowed"
                     aria-label="Next slide"
@@ -172,7 +192,7 @@ export const IdeaPptPage: React.FC = () => {
 
             {/* 3-Column Formatting Rules Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {PPT_RULES.map((rule) => (
+              {pageContent.rules.map((rule) => (
                 <div
                   key={rule.title}
                   className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5"

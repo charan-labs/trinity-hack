@@ -2525,6 +2525,87 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
+    // Public: Get customizable site content (Guidelines / Idea PPT text)
+    if (req.method === 'GET' && pathname === '/api/public/site-content') {
+      const key = (url.searchParams.get('key') || '').trim().toUpperCase();
+      if (key !== 'GUIDELINES_PAGE' && key !== 'IDEA_PPT_PAGE') {
+        sendJson(res, 400, { error: 'Invalid content key.' });
+        return;
+      }
+      const resDb = await dbExecute([
+        {
+          sql: `SELECT content_json, updated_at FROM site_content WHERE key = ?`,
+          args: [{ type: 'text', value: key }],
+        },
+      ]);
+      const row = mapRows(resDb[0])[0];
+      if (!row) {
+        sendJson(res, 200, { found: false });
+        return;
+      }
+      sendJson(res, 200, {
+        found: true,
+        content: JSON.parse(String(row.content_json)),
+        updatedAt: String(row.updated_at),
+      });
+      return;
+    }
+
+    // Admin/Developer: Save customizable site content (Guidelines / Idea PPT text)
+    if (req.method === 'POST' && pathname === '/api/admin/site-content') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (actor.role !== 'DEVELOPER' && actor.role !== 'ADMIN') {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or ADMIN can update page text.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const key = String(body.key ?? '').trim().toUpperCase();
+      if (key !== 'GUIDELINES_PAGE' && key !== 'IDEA_PPT_PAGE') {
+        sendJson(res, 400, { error: 'Invalid content key.' });
+        return;
+      }
+      if (!body.content || typeof body.content !== 'object') {
+        sendJson(res, 400, { error: 'Content object is required.' });
+        return;
+      }
+
+      const contentJson = JSON.stringify(body.content);
+      const now = new Date().toISOString();
+      await dbExecute([
+        {
+          sql: `INSERT INTO site_content (key, content_json, updated_by_email, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                  content_json = excluded.content_json,
+                  updated_by_email = excluded.updated_by_email,
+                  updated_at = excluded.updated_at`,
+          args: [
+            { type: 'text', value: key },
+            { type: 'text', value: contentJson },
+            { type: 'text', value: actor.email },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPDATE_SITE_CONTENT',
+        target: key,
+        details: `Updated ${key} text content.`,
+      });
+
+      sendJson(res, 200, { ok: true, updatedAt: now });
+      return;
+    }
+
     sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
     console.error('API Error:', err);

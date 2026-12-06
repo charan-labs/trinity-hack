@@ -1,22 +1,42 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, BookOpen, ExternalLink, FileText, ShieldCheck } from 'lucide-react';
 import { INSTITUTE_GUIDELINES } from '../data/hackathonData';
-import { fetchOfficialGuidelinesInfo, OfficialIdeaPptInfo } from '../lib/api';
+import {
+  fetchOfficialGuidelinesInfo,
+  fetchSiteContent,
+  GuidelinesPageContent,
+  OfficialIdeaPptInfo,
+} from '../lib/api';
 
-const QUICK_STATS = [
-  { value: '3–6 Members', label: 'Multidisciplinary Squad' },
-  { value: '100–150', label: 'Planning Team Base' },
-  { value: 'Top 20', label: '24h Offline Finalists' },
-  { value: '100 Marks', label: 'Calibrated Jury Rubric' },
-];
+const DEFAULT_GUIDELINES_CONTENT: GuidelinesPageContent = {
+  title: 'Guidelines for Institutes & Universities',
+  subtitle:
+    'Official institutional eligibility, team composition, SPOC verification, and intellectual property compliance norms for TRINITY HACK 2026.',
+  normsBadge: 'TRINITY HACK 2.0',
+  quickStats: [
+    { value: '3–6 Members', label: 'Multidisciplinary Squad' },
+    { value: '100–150', label: 'Planning Team Base' },
+    { value: 'Top 20', label: '24h Offline Finalists' },
+    { value: '100 Marks', label: 'Calibrated Jury Rubric' },
+  ],
+  sections: INSTITUTE_GUIDELINES,
+};
 
 export const InstituteGuidelinesPage: React.FC = () => {
   const [guidelinesInfo, setGuidelinesInfo] = useState<OfficialIdeaPptInfo>({ available: false });
+  const [pageContent, setPageContent] = useState<GuidelinesPageContent>(DEFAULT_GUIDELINES_CONTENT);
 
   useEffect(() => {
     void fetchOfficialGuidelinesInfo()
       .then((info) => setGuidelinesInfo(info))
       .catch(() => setGuidelinesInfo({ available: false }));
+    void fetchSiteContent<GuidelinesPageContent>('GUIDELINES_PAGE')
+      .then((res) => {
+        if (res.found && res.content) {
+          setPageContent(res.content);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   return (
@@ -32,11 +52,10 @@ export const InstituteGuidelinesPage: React.FC = () => {
               Guidelines &bull; For Institutes / Universities
             </span>
             <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#171412] mt-2 tracking-tight">
-              Guidelines for Institutes &amp; Universities
+              {pageContent.title}
             </h1>
             <p className="text-[#635B52] mt-3 text-base leading-relaxed">
-              Official institutional eligibility, team composition, SPOC verification, and
-              intellectual property compliance norms for TRINITY HACK 2026 &amp; SIH 2026.
+              {pageContent.subtitle}
             </p>
           </div>
 
@@ -63,7 +82,7 @@ export const InstituteGuidelinesPage: React.FC = () => {
         <div className="grid lg:grid-cols-12 gap-8 items-start">
           {/* Left: Unified Rulebook */}
           <div className="lg:col-span-7 paper-card rounded-3xl divide-y divide-[#EFE9DE] overflow-hidden">
-            {INSTITUTE_GUIDELINES.map((guide, gIdx) => (
+            {pageContent.sections.map((guide, gIdx) => (
               <div key={guide.id} className="p-6 sm:p-7 space-y-4">
                 <div className="flex items-start gap-3.5">
                   <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#E85D3F] flex items-center justify-center shrink-0 font-mono-code text-xs font-bold">
@@ -100,12 +119,12 @@ export const InstituteGuidelinesPage: React.FC = () => {
                   </h3>
                 </div>
                 <span className="font-mono-code text-[10px] text-[#7AD3B5] bg-[#1F1C19] border border-[#2C2622] px-2.5 py-1 rounded-full">
-                  SIH 2026 Norms
+                  {pageContent.normsBadge}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                {QUICK_STATS.map((st) => (
+                {pageContent.quickStats.map((st) => (
                   <div
                     key={st.label}
                     className="rounded-2xl bg-[#1F1C19] border border-[#2C2622] p-3.5"

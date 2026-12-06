@@ -185,6 +185,12 @@ export async function ensureSchema(): Promise<void> {
       uploaded_by_email TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS site_content (
+      key TEXT PRIMARY KEY,
+      content_json TEXT NOT NULL,
+      updated_by_email TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    )`,
     `CREATE TRIGGER IF NOT EXISTS prevent_ps_id_update
      BEFORE UPDATE OF ps_id ON problem_statements
      FOR EACH ROW

@@ -26,6 +26,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { INSTITUTE_GUIDELINES, PPT_SLIDE_SPECS } from '../data/hackathonData';
 import { AutocompleteInput } from './AutocompleteInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { CustomSelect } from './CustomSelect';
@@ -52,13 +53,17 @@ import {
   fetchOfficialGuidelinesInfo,
   fetchOfficialIdeaPptInfo,
   fetchRegistrationOptions,
+  fetchSiteContent,
   fetchTeams,
+  GuidelinesPageContent,
+  IdeaPptPageContent,
   OfficialIdeaPptInfo,
   ProblemStatementCategory,
   ProblemStatementInput,
   ProblemStatementRecord,
   ProblemStatementStatus,
   RegisteredTeam,
+  saveSiteContent,
   toggleProblemStatementStatus,
   updateAdminUserRole,
   updateProblemStatement,
@@ -143,14 +148,57 @@ export const DashboardPage: React.FC = () => {
   const [guidelinesInfo, setGuidelinesInfo] = useState<OfficialIdeaPptInfo>({ available: false });
   const [uploadingGuidelines, setUploadingGuidelines] = useState(false);
 
+  const [ideaPptContent, setIdeaPptContent] = useState<IdeaPptPageContent>({
+    title: 'Official Idea Presentation (PPT) Studio',
+    subtitle:
+      'Preview the mandatory 6-slide presentation format and download the official PowerPoint template for Round 1 screening.',
+    templateBadge: 'TRINITY HACK 2026 • Official Template',
+    slides: PPT_SLIDE_SPECS,
+    rules: [
+      { title: 'Max 6 Slides', desc: 'Keep your deck concise within the 6-slide presentation structure.' },
+      {
+        title: 'PDF Format ≤ 3 MB',
+        desc: 'Export as PDF (max 3 MB) before uploading to the TRINITY HACK Student Dashboard.',
+      },
+      {
+        title: 'PS ID on Slide 01',
+        desc: 'Clearly display your Problem Statement ID (e.g., TH2K26-PS-001).',
+      },
+    ],
+  });
+  const [savingIdeaPptText, setSavingIdeaPptText] = useState(false);
+
+  const [guidelinesContent, setGuidelinesContent] = useState<GuidelinesPageContent>({
+    title: 'Guidelines for Institutes & Universities',
+    subtitle:
+      'Official institutional eligibility, team composition, SPOC verification, and intellectual property compliance norms for TRINITY HACK 2026.',
+    normsBadge: 'TRINITY HACK 2.0',
+    quickStats: [
+      { value: '3–6 Members', label: 'Multidisciplinary Squad' },
+      { value: '100–150', label: 'Planning Team Base' },
+      { value: 'Top 20', label: '24h Offline Finalists' },
+      { value: '100 Marks', label: 'Calibrated Jury Rubric' },
+    ],
+    sections: INSTITUTE_GUIDELINES,
+  });
+  const [savingGuidelinesText, setSavingGuidelinesText] = useState(false);
+
   const loadIdeaPptInfo = useCallback(async () => {
     try {
-      const [ppt, guide] = await Promise.all([
+      const [ppt, guide, pptText, guideText] = await Promise.all([
         fetchOfficialIdeaPptInfo(),
         fetchOfficialGuidelinesInfo(),
+        fetchSiteContent<IdeaPptPageContent>('IDEA_PPT_PAGE').catch(() => ({ found: false })),
+        fetchSiteContent<GuidelinesPageContent>('GUIDELINES_PAGE').catch(() => ({ found: false })),
       ]);
       setIdeaPptInfo(ppt);
       setGuidelinesInfo(guide);
+      if ('content' in pptText && pptText.found && pptText.content) {
+        setIdeaPptContent(pptText.content);
+      }
+      if ('content' in guideText && guideText.found && guideText.content) {
+        setGuidelinesContent(guideText.content);
+      }
     } catch {
       // Ignore if backend not restarted yet
     }
@@ -1951,6 +1999,328 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Edit Idea PPT Page Text & Edit Guidelines Page Text */}
+              <div className="grid lg:grid-cols-2 gap-6 items-start">
+                {/* Idea PPT Page Text Editor */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setSavingIdeaPptText(true);
+                    setError(null);
+                    setActionMsg(null);
+                    try {
+                      await saveSiteContent('IDEA_PPT_PAGE', ideaPptContent);
+                      setActionMsg('Updated Official Idea PPT page text.');
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Unable to save Idea PPT text.');
+                    } finally {
+                      setSavingIdeaPptText(false);
+                    }
+                  }}
+                  className="paper-card rounded-2xl p-6 space-y-4"
+                >
+                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        Edit Idea PPT Page Text
+                      </h2>
+                      <p className="text-xs text-[#635B52]">
+                        Updates headings, formatting rules, and slide outlines live.
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingIdeaPptText}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      {savingIdeaPptText ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      )}
+                      Save Text
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
+                        Page Title
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={ideaPptContent.title}
+                        onChange={(e) =>
+                          setIdeaPptContent((s) => ({ ...s, title: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-sm focus:outline-none focus:border-[#E85D3F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
+                        Page Subtitle
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={ideaPptContent.subtitle}
+                        onChange={(e) =>
+                          setIdeaPptContent((s) => ({ ...s, subtitle: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
+                        Template Badge
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={ideaPptContent.templateBadge}
+                        onChange={(e) =>
+                          setIdeaPptContent((s) => ({ ...s, templateBadge: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
+                      />
+                    </div>
+
+                    <div className="pt-2 space-y-2">
+                      <div className="font-mono-code text-[10px] font-bold uppercase text-[#635B52]">
+                        Formatting Rules (3 Cards)
+                      </div>
+                      {ideaPptContent.rules.map((rule, idx) => (
+                        <div key={idx} className="grid grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            required
+                            value={rule.title}
+                            onChange={(e) =>
+                              setIdeaPptContent((s) => ({
+                                ...s,
+                                rules: s.rules.map((r, i) =>
+                                  i === idx ? { ...r, title: e.target.value } : r
+                                ),
+                              }))
+                            }
+                            placeholder="Rule title"
+                            className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold focus:outline-none focus:border-[#E85D3F]"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={rule.desc}
+                            onChange={(e) =>
+                              setIdeaPptContent((s) => ({
+                                ...s,
+                                rules: s.rules.map((r, i) =>
+                                  i === idx ? { ...r, desc: e.target.value } : r
+                                ),
+                              }))
+                            }
+                            placeholder="Rule description"
+                            className="col-span-2 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="pt-2 space-y-2 max-h-64 overflow-y-auto no-scrollbar pr-1">
+                      <div className="font-mono-code text-[10px] font-bold uppercase text-[#635B52]">
+                        Slide Outline (01 – 06)
+                      </div>
+                      {ideaPptContent.slides.map((slide, idx) => (
+                        <div
+                          key={slide.slideNumber}
+                          className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-2.5 space-y-1.5"
+                        >
+                          <input
+                            type="text"
+                            required
+                            value={slide.title}
+                            onChange={(e) =>
+                              setIdeaPptContent((s) => ({
+                                ...s,
+                                slides: s.slides.map((sl, i) =>
+                                  i === idx ? { ...sl, title: e.target.value } : sl
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold focus:outline-none focus:border-[#E85D3F]"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={slide.purpose}
+                            onChange={(e) =>
+                              setIdeaPptContent((s) => ({
+                                ...s,
+                                slides: s.slides.map((sl, i) =>
+                                  i === idx ? { ...sl, purpose: e.target.value } : sl
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[11px] text-[#635B52] focus:outline-none focus:border-[#E85D3F]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </form>
+
+                {/* Institute Guidelines Page Text Editor */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setSavingGuidelinesText(true);
+                    setError(null);
+                    setActionMsg(null);
+                    try {
+                      await saveSiteContent('GUIDELINES_PAGE', guidelinesContent);
+                      setActionMsg('Updated Institute Guidelines page text.');
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : 'Unable to save Guidelines text.'
+                      );
+                    } finally {
+                      setSavingGuidelinesText(false);
+                    }
+                  }}
+                  className="paper-card rounded-2xl p-6 space-y-4"
+                >
+                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        Edit Institute Guidelines Text
+                      </h2>
+                      <p className="text-xs text-[#635B52]">
+                        Updates headings, compliance badge, stats, and rulebook sections live.
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingGuidelinesText}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      {savingGuidelinesText ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      )}
+                      Save Text
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
+                        Page Title
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={guidelinesContent.title}
+                        onChange={(e) =>
+                          setGuidelinesContent((s) => ({ ...s, title: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-sm focus:outline-none focus:border-[#E85D3F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
+                        Page Subtitle
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={guidelinesContent.subtitle}
+                        onChange={(e) =>
+                          setGuidelinesContent((s) => ({ ...s, subtitle: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono-code text-[10px] font-bold uppercase text-[#635B52] mb-1">
+                        Norms Badge
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={guidelinesContent.normsBadge}
+                        onChange={(e) =>
+                          setGuidelinesContent((s) => ({ ...s, normsBadge: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs focus:outline-none focus:border-[#E85D3F]"
+                      />
+                    </div>
+
+                    <div className="pt-2 space-y-2 max-h-80 overflow-y-auto no-scrollbar pr-1">
+                      <div className="font-mono-code text-[10px] font-bold uppercase text-[#635B52]">
+                        Guideline Sections (Checkpoints: one per line)
+                      </div>
+                      {guidelinesContent.sections.map((sec, idx) => (
+                        <div
+                          key={sec.id}
+                          className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3 space-y-2"
+                        >
+                          <input
+                            type="text"
+                            required
+                            value={sec.title}
+                            onChange={(e) =>
+                              setGuidelinesContent((s) => ({
+                                ...s,
+                                sections: s.sections.map((item, i) =>
+                                  i === idx ? { ...item, title: e.target.value } : item
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold focus:outline-none focus:border-[#E85D3F]"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={sec.description}
+                            onChange={(e) =>
+                              setGuidelinesContent((s) => ({
+                                ...s,
+                                sections: s.sections.map((item, i) =>
+                                  i === idx ? { ...item, description: e.target.value } : item
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[11px] text-[#635B52] focus:outline-none focus:border-[#E85D3F]"
+                          />
+                          <textarea
+                            rows={3}
+                            value={sec.checkpoints.join('\n')}
+                            onChange={(e) =>
+                              setGuidelinesContent((s) => ({
+                                ...s,
+                                sections: s.sections.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        checkpoints: e.target.value
+                                          .split('\n')
+                                          .map((line) => line.trim())
+                                          .filter(Boolean),
+                                      }
+                                    : item
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[11px] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </form>
               </div>
             </div>
           )}

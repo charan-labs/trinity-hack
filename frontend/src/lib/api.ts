@@ -552,3 +552,49 @@ export async function deleteOfficialGuidelines(): Promise<void> {
     method: 'DELETE',
   });
 }
+
+export interface GuidelinesPageContent {
+  title: string;
+  subtitle: string;
+  normsBadge: string;
+  quickStats: Array<{ value: string; label: string }>;
+  sections: Array<{
+    id: string;
+    title: string;
+    description: string;
+    checkpoints: string[];
+  }>;
+}
+
+export interface IdeaPptPageContent {
+  title: string;
+  subtitle: string;
+  templateBadge: string;
+  slides: Array<{
+    slideNumber: string;
+    title: string;
+    purpose: string;
+  }>;
+  rules: Array<{
+    title: string;
+    desc: string;
+  }>;
+}
+
+export async function fetchSiteContent<T>(
+  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE'
+): Promise<{ found: boolean; content?: T; updatedAt?: string }> {
+  return apiFetch<{ found: boolean; content?: T; updatedAt?: string }>(
+    `/api/public/site-content?key=${key}`
+  );
+}
+
+export async function saveSiteContent(
+  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE',
+  content: GuidelinesPageContent | IdeaPptPageContent
+): Promise<{ ok: boolean; updatedAt: string }> {
+  return apiFetch<{ ok: boolean; updatedAt: string }>('/api/admin/site-content', {
+    method: 'POST',
+    body: JSON.stringify({ key, content }),
+  });
+}
