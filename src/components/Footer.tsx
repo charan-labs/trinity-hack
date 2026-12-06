@@ -108,3 +108,14 @@ export const Footer: React.FC = () => {
               />
             </div>
           </div>
+        </div>
+
+        {/* Bottom Copyright & Vision */}
+        <div className="pt-6 border-t border-[#EFE9DE] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#8C8275]">
+          <p>&copy; 2026 Trinity College of Engineering &amp; Technology, Peddapalli. All rights reserved.</p>
+          <p className="font-medium text-[#635B52]">{INSTITUTION_INFO.vision}</p>
+        </div>
+      </div>
+    </footer>
+  );
+};

@@ -395,4 +395,20 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate }) => {
                     ? 'bg-[#171412] text-[#FFFDF9]'
                     : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
                 }`}
-   
+              >
+                Know Your SPOC
+              </a>
+              <a
+                href="#login"
+                onClick={(e) => handleLinkClick(e, 'login')}
+                className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#E85D3F] text-[#FFFDF9] text-center"
+              >
+                Login
+              </a>
+            </nav>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+};
