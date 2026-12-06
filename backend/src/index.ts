@@ -10,6 +10,23 @@ import {
 } from './db.js';
 import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth.js';
 import { seedProtectedDeveloper } from './seed.js';
+import {
+  RATE_LIMIT_CONFIG,
+  HttpError,
+  checkAuthBackoff,
+  checkRateLimit,
+  clearAuthFailures,
+  getClientIp,
+  optionalMobile,
+  optionalString,
+  recordAuthFailure,
+  requireEmail,
+  requireMobile,
+  requirePassword,
+  requireString,
+  sanitizeDownloadFilename,
+  validateUploadedFile,
+} from './security.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const ALLOWED_ADMIN_ROLES = new Set(['CO-ORDINATOR', 'SPOC', 'OPERATOR']);
@@ -173,23 +190,50 @@ interface AuthenticatedUser {
   teamName?: string;
 }
 
-function sendJson(res: ServerResponse, status: number, data: unknown): void {
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  data: unknown,
+  extraHeaders: Record<string, string> = {}
+): void {
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    ...extraHeaders,
   });
   res.end(JSON.stringify(data));
 }
 
+const MAX_REQUEST_BYTES = 25 * 1024 * 1024; // 25 MB (accommodates 15 MB base64 uploads)
+
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_REQUEST_BYTES) {
+      throw new HttpError(413, 'Request payload exceeds maximum allowed size.');
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8');
-  return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new HttpError(400, 'Request body must be a JSON object.');
+    }
+    return parsed as Record<string, unknown>;
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, 'Invalid JSON request body.');
+  }
 }
 
 async function authenticateRequest(req: IncomingMessage): Promise<AuthenticatedUser | null> {
@@ -250,8 +294,35 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);
   const pathname = url.pathname;
+  const clientIp = getClientIp(req);
 
   try {
+    // Tiered configurable rate limiting
+    const isAuthRoute =
+      pathname === '/api/auth/login' ||
+      pathname === '/api/auth/team-login' ||
+      pathname === '/api/public/register';
+    const isPublicRoute = pathname.startsWith('/api/public/') || pathname === '/api/health';
+    const rateResult = isAuthRoute
+      ? checkRateLimit(`auth:${clientIp}`, RATE_LIMIT_CONFIG.authIpMax, RATE_LIMIT_CONFIG.authWindowMs)
+      : isPublicRoute
+      ? checkRateLimit(`pub:${clientIp}`, RATE_LIMIT_CONFIG.publicMax, RATE_LIMIT_CONFIG.publicWindowMs)
+      : checkRateLimit(`authed:${clientIp}`, RATE_LIMIT_CONFIG.authedMax, RATE_LIMIT_CONFIG.authedWindowMs);
+
+    if (!rateResult.allowed) {
+      sendJson(
+        res,
+        429,
+        { error: `Too many requests. Please try again in ${rateResult.retryAfterSec} seconds.` },
+        {
+          'Retry-After': String(rateResult.retryAfterSec),
+          'X-RateLimit-Limit': String(rateResult.limit),
+          'X-RateLimit-Remaining': '0',
+        }
+      );
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, { ok: true });
       return;
@@ -327,10 +398,10 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
     if (req.method === 'POST' && pathname === '/api/teams') {
       const body = await readBody(req);
       const teamName = String(body.teamName || '').trim();
-      const fullName = String(body.fullName || '').trim();
-      const gmail = String(body.gmail || '').trim().toLowerCase();
-      const gender = String(body.gender || '').trim();
-      const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
+      const fullName = requireString(body.fullName, 'Full Name', { min: 2, max: 120 });
+      const gmail = requireEmail(body.gmail, 'Gmail');
+      const gender = optionalString(body.gender, 'Gender', { max: 30 });
+      const mobileNumber = requireMobile(body.mobileNumber, 'Mobile number');
       const password = String(body.password || '');
       const registrationType = String(body.registrationType || 'Student').trim() === 'Other' ? 'Other' : 'Student';
       const collegeName = registrationType === 'Student' ? String(body.collegeName || '').trim() : '';
@@ -425,11 +496,17 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'POST' && pathname === '/api/auth/team-login') {
       const body = await readBody(req);
-      const gmail = String(body.gmail || '').trim().toLowerCase();
-      const password = String(body.password || '');
+      const gmail = requireEmail(body.gmail, 'Registered Gmail');
+      const password = requireString(body.password, 'Password', { min: 1, max: 128 });
 
-      if (!gmail || !password) {
-        sendJson(res, 400, { error: 'Registered Gmail and password are required.' });
+      const backoff = checkAuthBackoff(clientIp, gmail);
+      if (!backoff.allowed) {
+        sendJson(
+          res,
+          429,
+          { error: `Too many failed login attempts. Please wait ${backoff.retryAfterSec} seconds.` },
+          { 'Retry-After': String(backoff.retryAfterSec) }
+        );
         return;
       }
 
@@ -442,6 +519,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const team = mapRows(teamRes[0])[0];
 
       if (!team || !team.password_hash || !verifyPassword(password, String(team.password_hash))) {
+        recordAuthFailure(clientIp, gmail);
         await recordAuditLog({
           actorEmail: gmail,
           actorRole: 'ANONYMOUS',
@@ -452,6 +530,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Invalid registered Gmail or password.' });
         return;
       }
+
+      clearAuthFailures(clientIp, gmail);
 
       const token = signSessionToken({
         sub: Number(team.id),
@@ -485,11 +565,17 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     if (req.method === 'POST' && pathname === '/api/auth/login') {
       const body = await readBody(req);
-      const email = String(body.email || '').trim().toLowerCase();
-      const password = String(body.password || '');
+      const email = requireEmail(body.email, 'Email');
+      const password = requireString(body.password, 'Password', { min: 1, max: 128 });
 
-      if (!email || !password) {
-        sendJson(res, 400, { error: 'Email and password are required.' });
+      const backoff = checkAuthBackoff(clientIp, email);
+      if (!backoff.allowed) {
+        sendJson(
+          res,
+          429,
+          { error: `Too many failed login attempts. Please wait ${backoff.retryAfterSec} seconds.` },
+          { 'Retry-After': String(backoff.retryAfterSec) }
+        );
         return;
       }
 
@@ -502,6 +588,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const user = mapRows(userRes[0])[0];
 
       if (!user || !verifyPassword(password, String(user.password_hash))) {
+        recordAuthFailure(clientIp, email);
         await recordAuditLog({
           actorEmail: email,
           actorRole: 'ANONYMOUS',
@@ -512,6 +599,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Invalid email or password.' });
         return;
       }
+
+      clearAuthFailures(clientIp, email);
 
       if (user.status !== 'ACTIVE') {
         sendJson(res, 403, { error: 'Account is disabled.' });
@@ -665,25 +754,15 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       const body = await readBody(req);
-      const name = String(body.name || '').trim();
-      const email = String(body.email || '').trim().toLowerCase();
-      const password = String(body.password || '');
-      const requestedRole = String(body.role || 'CO-ORDINATOR').toUpperCase();
+      const name = requireString(body.name, 'Full Name', { min: 2, max: 120 });
+      const email = requireEmail(body.email, 'Email');
+      const password = requirePassword(body.password, 'Password');
+      const requestedRole = requireString(body.role ?? 'CO-ORDINATOR', 'Role', { min: 2, max: 30 }).toUpperCase();
       const role = actor.role === 'DEVELOPER' ? requestedRole : 'CO-ORDINATOR';
-      const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
-      const gender = String(body.gender || '').trim();
-      const department = String(body.department || '').trim();
+      const mobileNumber = optionalMobile(body.mobileNumber, 'Mobile number');
+      const gender = optionalString(body.gender, 'Gender', { max: 30 });
+      const department = optionalString(body.department, 'Department / Designation', { max: 120 });
 
-      if (!name || !email || password.length < 8) {
-        sendJson(res, 400, {
-          error: 'Name, valid email, and password (min 8 chars) are required.',
-        });
-        return;
-      }
-      if (mobileNumber && !/^\d{10}$/.test(mobileNumber)) {
-        sendJson(res, 400, { error: 'Mobile number must be 10 digits.' });
-        return;
-      }
       if (!ALLOWED_ADMIN_ROLES.has(role)) {
         sendJson(res, 400, { error: 'Role must be CO-ORDINATOR, SPOC, or OPERATOR.' });
         return;
@@ -758,31 +837,25 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       const body = await readBody(req);
-      const name = String(body.name || '').trim();
-      const email = String(body.email || '').trim().toLowerCase();
-      const password = String(body.password || '');
-      const requestedRole = String(body.role || target.role || 'CO-ORDINATOR').toUpperCase();
+      const name = requireString(body.name, 'Full Name', { min: 2, max: 120 });
+      const email = requireEmail(body.email, 'Email');
+      const password =
+        body.password !== undefined && body.password !== null && body.password !== ''
+          ? requirePassword(body.password, 'New Password')
+          : '';
+      const requestedRole = requireString(body.role ?? target.role ?? 'CO-ORDINATOR', 'Role', {
+        min: 2,
+        max: 30,
+      }).toUpperCase();
       if (actor.role !== 'DEVELOPER' && requestedRole !== String(target.role).toUpperCase()) {
         sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER can modify user roles.' });
         return;
       }
       const role = actor.role === 'DEVELOPER' ? requestedRole : String(target.role).toUpperCase();
-      const mobileNumber = String(body.mobileNumber || '').replace(/\D/g, '');
-      const gender = String(body.gender || '').trim();
-      const department = String(body.department || '').trim();
+      const mobileNumber = optionalMobile(body.mobileNumber, 'Mobile number');
+      const gender = optionalString(body.gender, 'Gender', { max: 30 });
+      const department = optionalString(body.department, 'Department / Designation', { max: 120 });
 
-      if (!name || !email) {
-        sendJson(res, 400, { error: 'Name and valid email are required.' });
-        return;
-      }
-      if (password && password.length < 8) {
-        sendJson(res, 400, { error: 'New password must be at least 8 characters.' });
-        return;
-      }
-      if (mobileNumber && !/^\d{10}$/.test(mobileNumber)) {
-        sendJson(res, 400, { error: 'Mobile number must be 10 digits.' });
-        return;
-      }
       if (!ALLOWED_ADMIN_ROLES.has(role)) {
         sendJson(res, 400, { error: 'Role must be CO-ORDINATOR, SPOC, or OPERATOR.' });
         return;
@@ -2001,14 +2074,16 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
       const pptxBuffer = Buffer.from(String(row.file_data), 'base64');
-      const safeName = String(row.filename || 'Official-Idea-Presentation.pptx').replace(
-        /[^A-Za-z0-9._-]/g,
-        '_'
+      const safeName = sanitizeDownloadFilename(
+        String(row.filename || 'Official-Idea-Presentation.pptx'),
+        'Official-Idea-Presentation.pptx'
       );
       res.writeHead(200, {
         'Content-Type':
           'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'Content-Disposition': `attachment; filename="${safeName}"`,
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': 'sandbox',
         'Access-Control-Allow-Origin': '*',
       });
       res.end(pptxBuffer);
@@ -2028,29 +2103,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       const body = await readBody(req);
-      const filename = String(body.filename ?? '').trim();
-      const fileData = String(body.fileData ?? '').trim();
-      if (!filename || !filename.toLowerCase().endsWith('.pptx')) {
-        sendJson(res, 400, { error: 'Only PowerPoint (.pptx) files are allowed.' });
-        return;
-      }
-      if (!fileData) {
-        sendJson(res, 400, { error: 'Please select a .pptx file to upload.' });
-        return;
-      }
-
-      const cleanBase64 = fileData.replace(/^data:[^;]+;base64,/, '');
-      const buffer = Buffer.from(cleanBase64, 'base64');
-      if (buffer.byteLength === 0 || buffer.byteLength > 15 * 1024 * 1024) {
-        sendJson(res, 400, { error: 'PPTX file must be between 1 byte and 15 MB.' });
-        return;
-      }
-      if (buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
-        sendJson(res, 400, { error: 'Invalid file content. Only valid .pptx files are accepted.' });
-        return;
-      }
-
-      const safeFilename = filename.replace(/[^A-Za-z0-9._-]/g, '_');
+      const validated = validateUploadedFile(body.filename, body.fileData, 'pptx', 15 * 1024 * 1024);
+      const cleanBase64 = validated.dataUrl.replace(/^data:[^;]+;base64,/, '');
+      const safeFilename = validated.filename;
       const now = new Date().toISOString();
       await dbExecute([
         {
@@ -2065,7 +2120,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [
             { type: 'text', value: safeFilename },
             { type: 'text', value: cleanBase64 },
-            { type: 'integer', value: String(buffer.byteLength) },
+            { type: 'integer', value: String(validated.size) },
             { type: 'text', value: actor.email },
             { type: 'text', value: now },
           ],
@@ -2078,13 +2133,13 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         actorRole: actor.role,
         action: 'UPLOAD_IDEA_PPT',
         target: safeFilename,
-        details: `Uploaded official Idea PPT (${(buffer.byteLength / 1024).toFixed(1)} KB).`,
+        details: `Uploaded official Idea PPT (${(validated.size / 1024).toFixed(1)} KB).`,
       });
 
       sendJson(res, 200, {
         ok: true,
         filename: safeFilename,
-        fileSize: buffer.byteLength,
+        fileSize: validated.size,
         updatedAt: now,
       });
       return;
@@ -2148,13 +2203,15 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
       const pdfBuffer = Buffer.from(String(row.file_data), 'base64');
-      const safeName = String(row.filename || 'Official-Institute-Guidelines.pdf').replace(
-        /[^A-Za-z0-9._-]/g,
-        '_'
+      const safeName = sanitizeDownloadFilename(
+        String(row.filename || 'Official-Institute-Guidelines.pdf'),
+        'Official-Institute-Guidelines.pdf'
       );
       res.writeHead(200, {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="${safeName}"`,
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': 'sandbox',
         'Access-Control-Allow-Origin': '*',
       });
       res.end(pdfBuffer);
@@ -2174,29 +2231,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       const body = await readBody(req);
-      const filename = String(body.filename ?? '').trim();
-      const fileData = String(body.fileData ?? '').trim();
-      if (!filename || !filename.toLowerCase().endsWith('.pdf')) {
-        sendJson(res, 400, { error: 'Only PDF (.pdf) files are allowed.' });
-        return;
-      }
-      if (!fileData) {
-        sendJson(res, 400, { error: 'Please select a .pdf file to upload.' });
-        return;
-      }
-
-      const cleanBase64 = fileData.replace(/^data:application\/pdf;base64,/, '');
-      const buffer = Buffer.from(cleanBase64, 'base64');
-      if (buffer.byteLength === 0 || buffer.byteLength > 15 * 1024 * 1024) {
-        sendJson(res, 400, { error: 'Guidelines PDF must be between 1 byte and 15 MB.' });
-        return;
-      }
-      if (buffer.subarray(0, 5).toString('utf8') !== '%PDF-') {
-        sendJson(res, 400, { error: 'Invalid file content. Only valid PDF files are accepted.' });
-        return;
-      }
-
-      const safeFilename = filename.replace(/[^A-Za-z0-9._-]/g, '_');
+      const validated = validateUploadedFile(body.filename, body.fileData, 'pdf', 15 * 1024 * 1024);
+      const cleanBase64 = validated.dataUrl.replace(/^data:[^;]+;base64,/, '');
+      const safeFilename = validated.filename;
       const now = new Date().toISOString();
       await dbExecute([
         {
@@ -2211,7 +2248,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [
             { type: 'text', value: safeFilename },
             { type: 'text', value: cleanBase64 },
-            { type: 'integer', value: String(buffer.byteLength) },
+            { type: 'integer', value: String(validated.size) },
             { type: 'text', value: actor.email },
             { type: 'text', value: now },
           ],
@@ -2224,13 +2261,13 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         actorRole: actor.role,
         action: 'UPLOAD_GUIDELINES',
         target: safeFilename,
-        details: `Uploaded official Guidelines PDF (${(buffer.byteLength / 1024).toFixed(1)} KB).`,
+        details: `Uploaded official Guidelines PDF (${(validated.size / 1024).toFixed(1)} KB).`,
       });
 
       sendJson(res, 200, {
         ok: true,
         filename: safeFilename,
-        fileSize: buffer.byteLength,
+        fileSize: validated.size,
         updatedAt: now,
       });
       return;
@@ -2776,8 +2813,12 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
-    console.error('API Error:', err);
-    sendJson(res, 500, { error: err instanceof Error ? err.message : 'Internal server error' });
+    if (err instanceof HttpError) {
+      sendJson(res, err.statusCode, { error: err.message });
+      return;
+    }
+    console.error('[API Error]', { method: req.method, pathname, err });
+    sendJson(res, 500, { error: 'An unexpected internal error occurred. Please try again later.' });
   }
 });
 
