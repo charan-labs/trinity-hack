@@ -1,35 +1,38 @@
 import React from 'react';
-import { Mail, MapPin, Phone } from 'lucide-react';
+import { ExternalLink, Globe, Mail, MapPin, Phone } from 'lucide-react';
 import { INSTITUTION_INFO } from '../data/hackathonData';
 
-const FOOTER_LINKS = [
+const HACKATHON_LINKS = [
   { label: 'Home', href: '#home' },
   { label: 'Process Flow', href: '#process-flow' },
   { label: 'Themes', href: '#themes' },
-  { label: 'Implementation Team', href: '#team' },
+  { label: 'Problem Statements', href: '#problems' },
   { label: 'Past Editions', href: '#past-editions' },
-  { label: 'For Institutes', href: '#guidelines-institutes' },
-  { label: 'Idea PPT', href: '#guidelines-ppt' },
-  { label: 'Problem Statement', href: '#problems' },
-  { label: 'Know Your SPOC', href: '#spoc' },
   { label: 'Roadmap', href: '#implementation' },
   { label: 'FAQs', href: '#faqs' },
+];
+
+const PORTAL_LINKS = [
+  { label: 'For Institutes', href: '#guidelines-institutes' },
+  { label: 'Idea PPT Studio', href: '#guidelines-ppt' },
+  { label: 'Implementation Team', href: '#team' },
+  { label: 'Know Your SPOC', href: '#spoc' },
   { label: 'Contact', href: '#contact' },
   { label: 'Register Team', href: '#register' },
   { label: 'Teams Dashboard', href: '#dashboard' },
-  { label: 'Login', href: '#login' },
+  { label: 'Portal Login', href: '#login' },
 ];
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="bg-white text-[#171412] border-t border-[#E4DDD0]">
+    <footer className="bg-[#FAF7F2] text-[#171412] border-t border-[#E4DDD0]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
-        {/* Main 3-Column Footer Grid */}
-        <div className="grid lg:grid-cols-12 gap-8 items-start">
+        {/* Main Footer Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
           {/* Left: Brand & Contact */}
           <div className="lg:col-span-4 space-y-4">
             <div>
-              <div className="font-display font-extrabold text-xl tracking-tight leading-none inline-flex items-baseline gap-1.5">
+              <div className="font-display font-extrabold text-2xl tracking-tight leading-none inline-flex items-baseline gap-1.5">
                 <span className="text-[#171412] tracking-[-0.03em]">TRINITY</span>
                 <span className="relative inline-block text-[#E85D3F] italic tracking-[-0.01em] pr-0.5">
                   HACK
@@ -49,73 +52,131 @@ export const Footer: React.FC = () => {
                   </svg>
                 </span>
               </div>
-              <div className="text-xs text-[#635B52] mt-2">
+              <div className="text-xs font-semibold text-[#171412] mt-2.5">
                 {INSTITUTION_INFO.name} (Autonomous)
               </div>
+              <p className="text-[11px] text-[#635B52] mt-0.5">{INSTITUTION_INFO.subtitle}</p>
             </div>
 
-            <div className="space-y-2 text-xs text-[#635B52] pt-1">
-              <p className="font-medium text-[#171412]">{INSTITUTION_INFO.codes}</p>
-              <div className="flex items-start gap-2">
+            <div className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] p-4 space-y-2.5 text-xs text-[#635B52]">
+              <p className="font-mono-code text-[10px] font-semibold text-[#B83B20] tracking-wide">
+                {INSTITUTION_INFO.codes}
+              </p>
+              <div className="flex items-start gap-2.5">
                 <MapPin className="w-3.5 h-3.5 text-[#E85D3F] shrink-0 mt-0.5" />
                 <span>{INSTITUTION_INFO.address}</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <Phone className="w-3.5 h-3.5 text-[#2A6F5B] shrink-0" />
-                <span>+91 73969 03383 / +91 85229 54369</span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <a href="tel:+917396903383" className="hover:text-[#E85D3F] font-medium text-[#171412]">
+                    +91 73969 03383
+                  </a>
+                  <span className="text-[#C7BEB0]">/</span>
+                  <a href="tel:+918522954369" className="hover:text-[#E85D3F] font-medium text-[#171412]">
+                    +91 85229 54369
+                  </a>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Mail className="w-3.5 h-3.5 text-[#2B59C3] shrink-0" />
+              <div className="flex items-center justify-between gap-2 pt-0.5">
                 <a
                   href={`mailto:${INSTITUTION_INFO.email}`}
-                  className="hover:text-[#E85D3F] font-medium"
+                  className="inline-flex items-center gap-2 hover:text-[#E85D3F] font-medium text-[#171412]"
                 >
+                  <Mail className="w-3.5 h-3.5 text-[#2B59C3] shrink-0" />
                   {INSTITUTION_INFO.email}
+                </a>
+                <a
+                  href={INSTITUTION_INFO.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2A6F5B] hover:text-[#E85D3F]"
+                >
+                  <Globe className="w-3 h-3" />
+                  tcek.ac.in
                 </a>
               </div>
             </div>
           </div>
 
-          {/* Center: Quick Navigation Links */}
-          <div className="lg:col-span-3 space-y-3">
-            <div className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#8C8275]">
-              Portal Navigation
+          {/* Center: Categorized Portal Navigation */}
+          <div className="lg:col-span-4 grid grid-cols-2 gap-6">
+            <div className="space-y-3">
+              <div className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#8C8275]">
+                Hackathon
+              </div>
+              <nav className="flex flex-col gap-2.5 text-xs font-medium text-[#635B52]">
+                {HACKATHON_LINKS.map((item) => (
+                  <a
+                    key={item.href}
+                    href={item.href}
+                    className="hover:text-[#E85D3F] transition-colors w-fit"
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
             </div>
-            <nav className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs font-medium text-[#635B52]">
-              {FOOTER_LINKS.map((item) => (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  className="hover:text-[#E85D3F] transition-colors"
-                >
-                  {item.label}
-                </a>
-              ))}
-            </nav>
+
+            <div className="space-y-3">
+              <div className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#8C8275]">
+                Portal &amp; SPOC
+              </div>
+              <nav className="flex flex-col gap-2.5 text-xs font-medium text-[#635B52]">
+                {PORTAL_LINKS.map((item) => (
+                  <a
+                    key={item.href}
+                    href={item.href}
+                    className="hover:text-[#E85D3F] transition-colors w-fit"
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+            </div>
           </div>
 
-          {/* Right: Embedded Google Map */}
-          <div className="lg:col-span-5 space-y-2.5">
-            <div className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#8C8275]">
-              Campus Location
+          {/* Right: Embedded Google Map Card */}
+          <div className="lg:col-span-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#8C8275]">
+                Campus Location
+              </span>
+              <span className="font-mono-code text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                Peddapalli, TG
+              </span>
             </div>
-            <div className="rounded-2xl overflow-hidden border border-[#E4DDD0] shadow-2xs bg-[#FAF7F2]">
-              <iframe
-                title="Trinity College Of Engineering And Technology Map"
-                src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3780.949165252566!2d79.37987319999999!3d18.6213561!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bcd2cb4da64275b%3A0x8feb86f26d6d0771!2sTrinity%20College%20Of%20Engineering%20And%20Technology!5e0!3m2!1sen!2sin!4v1796523996842!5m2!1sen!2sin"
-                className="w-full h-56 border-0"
-                allowFullScreen
-                loading="lazy"
-                referrerPolicy="strict-origin-when-cross-origin"
-              />
+            <div className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] p-2 shadow-2xs space-y-2">
+              <div className="rounded-xl overflow-hidden border border-[#EFE9DE]">
+                <iframe
+                  title="Trinity College Of Engineering And Technology Map"
+                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3780.949165252566!2d79.37987319999999!3d18.6213561!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bcd2cb4da64275b%3A0x8feb86f26d6d0771!2sTrinity%20College%20Of%20Engineering%20And%20Technology!5e0!3m2!1sen!2sin!4v1796523996842!5m2!1sen!2sin"
+                  className="w-full h-44 border-0 block"
+                  allowFullScreen
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+              </div>
+              <div className="px-2 pb-1 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#635B52] truncate">Bandarikunta, Peddapalli - 505 172</span>
+                <a
+                  href="https://maps.google.com/?q=Trinity+College+Of+Engineering+And+Technology+Peddapalli"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#E85D3F] hover:text-[#B83B20] shrink-0"
+                >
+                  Directions
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Bottom Copyright & Vision */}
-        <div className="pt-6 border-t border-[#EFE9DE] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#8C8275]">
+        <div className="pt-6 border-t border-[#E4DDD0] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#8C8275]">
           <p>&copy; 2026 Trinity College of Engineering &amp; Technology, Peddapalli. All rights reserved.</p>
-          <p className="font-medium text-[#635B52]">{INSTITUTION_INFO.vision}</p>
+          <p className="font-medium text-[#635B52] text-center sm:text-right">{INSTITUTION_INFO.vision}</p>
         </div>
       </div>
     </footer>

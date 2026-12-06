@@ -1,0 +1,120 @@
+# TRINITY HACK 2026 — Production & Deployment Guide
+
+This guide documents the live production architecture and step-by-step deployment procedures for **Render (Backend API)**, **Firebase Hosting (Frontend SPA)**, and **Turso (LibSQL Database)**.
+
+---
+
+## Live Production URLs
+
+| Component | Platform | URL |
+|---|---|---|
+| **Frontend Web App** | Firebase Hosting (`trinity-hack`) | https://trinity-hack.web.app |
+| **Firebase Console** | Firebase | https://console.firebase.google.com/project/trinity-hack/overview |
+| **Backend API** | Render (`trinity-hack-backend`) | https://trinity-hack-backend.onrender.com |
+| **API Health Check** | Render | https://trinity-hack-backend.onrender.com/api/health |
+
+---
+
+## 1. Backend Deployment (Render)
+
+The backend is a Node.js + TypeScript HTTP server located in [`backend/`](./backend) (`backend/src/index.ts`), connecting to Turso over HTTPS (`TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`).
+
+### 1.1 Render Service Configuration
+
+Configured via [`render.yaml`](./render.yaml) (or manually in the Render Dashboard as a **Web Service**):
+
+| Setting | Value |
+|---|---|
+| **Runtime** | `Node` |
+| **Root Directory** | `backend` |
+| **Branch** | `main` |
+| **Build Command** | `npm install && npm run build` |
+| **Start Command** | `node dist/index.js` |
+| **Health Check Path** | `/api/health` |
+
+> **Important:** Do **not** use `npm start` / `yarn start` on Render. The local `backend/package.json` `start` script passes `--env-file=.env`, which fails in production because `.env` is excluded from Git. Always use `node dist/index.js` on Render.
+
+### 1.2 Backend Environment Variables (Render Dashboard)
+
+Set these in **Render -> Service -> Environment**:
+
+| Variable | Required | Description |
+|---|---|---|
+| `NODE_ENV` | Yes | Set to `production` |
+| `TURSO_DATABASE_URL` | Yes | Your Turso LibSQL HTTPS/libsql URL |
+| `TURSO_AUTH_TOKEN` | Yes | Your Turso database auth token |
+| `SESSION_SECRET` | Yes | Long random cryptographic secret (32+ chars) for HMAC-SHA256 session tokens |
+| `DEV_NAME` | Fresh DB only | Initial protected `DEVELOPER` display name (optional once seeded in Turso) |
+| `DEV_EMAIL` | Fresh DB only | Initial protected `DEVELOPER` email (optional once seeded in Turso) |
+| `DEV_INITIAL_PASSWORD` | Fresh DB only | Initial protected `DEVELOPER` password (optional once seeded in Turso) |
+
+#### Optional Rate-Limiting & Backoff Overrides
+
+All rate limits in [`backend/src/security.ts`](./backend/src/security.ts) are configurable via environment variables:
+
+| Variable | Default | Description |
+|---|---|---|
+| `RATE_LIMIT_AUTH_WINDOW_MS` | `900000` (15 min) | Window for auth routes (`/api/auth/login`, `/api/auth/team-login`, `/api/public/register`) |
+| `RATE_LIMIT_AUTH_IP_MAX` | `20` | Max auth requests per IP per window |
+| `AUTH_BACKOFF_FREE_ATTEMPTS` | `3` | Failed attempts allowed before exponential backoff |
+| `AUTH_BACKOFF_BASE_MS` | `2000` (2 sec) | Initial exponential backoff delay |
+| `AUTH_BACKOFF_MAX_MS` | `300000` (5 min) | Maximum backoff delay per account/IP |
+| `RATE_LIMIT_PUBLIC_WINDOW_MS` | `60000` (1 min) | Window for `/api/public/*` and `/api/health` |
+| `RATE_LIMIT_PUBLIC_MAX` | `120` | Max public requests per IP per window |
+| `RATE_LIMIT_AUTHED_WINDOW_MS` | `60000` (1 min) | Window for authenticated `/api/*` routes |
+| `RATE_LIMIT_AUTHED_MAX` | `240` | Max authenticated requests per IP per window |
+
+### 1.3 Updating & Redeploying Backend
+
+1. Commit and push changes to the `main` branch on GitHub (`saicharan-bhuthkuri/trinity-hack`).
+2. Render automatically triggers a build (`npm install && npm run build`) and restarts `node dist/index.js`.
+3. Verify health at `https://trinity-hack-backend.onrender.com/api/health` (`{"ok":true}`).
+
+> **Note:** On Render's free tier, services spin down after inactivity; the first request after idle may take ~30–50 seconds to wake up.
+
+---
+
+## 2. Frontend Deployment (Firebase Hosting)
+
+The frontend is a React 19 + TypeScript + Vite 6 + Tailwind CSS v4 SPA located in [`frontend/`](./frontend).
+
+### 2.1 Firebase Configuration Files
+
+- [`firebase.json`](./firebase.json): Serves `frontend/dist` and rewrites all routes (`**`) to `/index.html` for SPA routing.
+- [`.firebaserc`](./.firebaserc): Sets the default Firebase project to `trinity-hack`.
+- [`frontend/.env.production`](./frontend/.env.production) *(gitignored)*: Sets `VITE_API_BASE_URL=https://trinity-hack-backend.onrender.com` so production builds call the live Render backend instead of relative `/api` paths.
+
+### 2.2 Step-by-Step Build & Deploy Commands
+
+Run from the repository root (`trinity hack/`):
+
+```powershell
+# 1. Ensure frontend/.env.production points to your Render backend URL
+# VITE_API_BASE_URL=https://trinity-hack-backend.onrender.com
+
+# 2. Type-check and build the production bundle into frontend/dist
+npm --prefix frontend run build
+
+# 3. Deploy to Firebase Hosting
+firebase deploy --only hosting --project trinity-hack
+```
+
+### 2.3 First-Time Firebase Setup Reference
+
+If setting up from scratch on another machine:
+
+```powershell
+npm install -g firebase-tools
+firebase login
+firebase projects:list
+firebase deploy --only hosting --project trinity-hack
+```
+
+---
+
+## 3. Production Security Checklist
+
+- **RBAC Enforcement**: Enforced on both backend endpoints ([`backend/src/index.ts`](./backend/src/index.ts)) and Dashboard UI ([`DashboardPage.tsx`](./frontend/src/components/DashboardPage.tsx)) across `DEVELOPER`, `CO-ORDINATOR`, `SPOC`, `OPERATOR`, and `TEAM_LEADER`.
+- **Secrets Isolation**: `.env`, `backend/.env`, `.env.local`, `frontend/.env.production`, `.firebase/`, and `firebase-debug.log` are excluded by [`.gitignore`](./.gitignore). No secrets are shipped in `frontend/dist`.
+- **Upload Safety**: `.pdf` (`%PDF-`) and `.pptx` (`PK\x03\x04` + OOXML markers) uploads are validated by content signature, MIME type, size limit, and path-traversal checks, stored in Turso outside any web root, and served with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
+- **Safe Error Handling**: Internal stack traces and raw database errors are logged server-side only; clients receive generic `500` error messages.
