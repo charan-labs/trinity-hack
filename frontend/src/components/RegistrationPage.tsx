@@ -3,6 +3,8 @@ import {
   Briefcase,
   Building,
   CheckCircle2,
+  Eye,
+  EyeOff,
   GraduationCap,
   Loader2,
   Lock,
@@ -57,6 +59,7 @@ export const RegistrationPage: React.FC = () => {
     organizationName: '',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedTeamId, setSubmittedTeamId] = useState<string | null>(null);
   const [submittedData, setSubmittedData] = useState<RegistrationForm | null>(null);
@@ -319,179 +322,231 @@ export const RegistrationPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className="grid sm:grid-cols-2 gap-4">
-                  {/* Team Name */}
-                  <div>
-                    <label
-                      htmlFor="reg-team-name"
-                      className="block text-xs font-semibold text-[#171412] mb-1.5"
-                    >
-                      Team Name
-                    </label>
-                    <div className="relative">
-                      <Users className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        id="reg-team-name"
-                        type="text"
-                        required
-                        value={form.teamName}
-                        onChange={(e) => setForm((s) => ({ ...s, teamName: e.target.value }))}
-                        placeholder="e.g., Quantum Builders"
-                        className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                      />
+                {/* Section 01: Team & Leader */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 pb-1.5 border-b border-[#EFE9DE]">
+                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#FCEEE9] text-[#B83B20]">
+                      01
+                    </span>
+                    <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                      Team &amp; Leader Identity
+                    </span>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {/* Team Name */}
+                    <div>
+                      <label
+                        htmlFor="reg-team-name"
+                        className="block text-xs font-semibold text-[#171412] mb-1.5"
+                      >
+                        Team Name
+                      </label>
+                      <div className="relative">
+                        <Users className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="reg-team-name"
+                          type="text"
+                          required
+                          value={form.teamName}
+                          onChange={(e) => setForm((s) => ({ ...s, teamName: e.target.value }))}
+                          placeholder="e.g., Quantum Builders"
+                          className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Team Leader Full Name */}
+                    <div>
+                      <label
+                        htmlFor="reg-full-name"
+                        className="block text-xs font-semibold text-[#171412] mb-1.5"
+                      >
+                        Team Leader Full Name
+                      </label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="reg-full-name"
+                          type="text"
+                          required
+                          value={form.fullName}
+                          onChange={(e) => setForm((s) => ({ ...s, fullName: e.target.value }))}
+                          placeholder="e.g., Aarav Sharma"
+                          className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  {/* Team Leader Full Name */}
-                  <div>
-                    <label
-                      htmlFor="reg-full-name"
-                      className="block text-xs font-semibold text-[#171412] mb-1.5"
-                    >
-                      Team Leader Full Name
-                    </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        id="reg-full-name"
-                        type="text"
-                        required
-                        value={form.fullName}
-                        onChange={(e) => setForm((s) => ({ ...s, fullName: e.target.value }))}
-                        placeholder="e.g., Aarav Sharma"
-                        className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-4">
-                  {/* Gmail */}
-                  <div>
-                    <label
-                      htmlFor="reg-gmail"
-                      className="block text-xs font-semibold text-[#171412] mb-1.5"
-                    >
-                      Gmail Address
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        id="reg-gmail"
-                        type="email"
-                        required
-                        value={form.gmail}
-                        onChange={(e) => setForm((s) => ({ ...s, gmail: e.target.value }))}
-                        placeholder="teamleader@gmail.com"
-                        className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Mobile Number with +91 prefix */}
-                  <div>
-                    <label
-                      htmlFor="reg-mobile"
-                      className="block text-xs font-semibold text-[#171412] mb-1.5"
-                    >
-                      Mobile Number
-                    </label>
-                    <div className="flex items-center rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] focus-within:ring-2 focus-within:ring-[#E85D3F]/25 focus-within:border-[#E85D3F] overflow-hidden">
-                      <span className="pl-3 pr-2.5 py-2.5 text-xs font-mono-code font-semibold text-[#635B52] border-r border-[#E4DDD0] bg-[#F4EFE6] flex items-center gap-1 shrink-0">
-                        <Phone className="w-3.5 h-3.5 text-[#8C8275]" />
-                        +91
+                  {/* Gender + Registration Type side by side */}
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <span className="block text-xs font-semibold text-[#171412] mb-1.5">
+                        Gender
                       </span>
-                      <input
-                        id="reg-mobile"
-                        type="tel"
-                        required
-                        maxLength={10}
-                        value={form.mobileNumber}
-                        onChange={(e) =>
-                          setForm((s) => ({
-                            ...s,
-                            mobileNumber: e.target.value.replace(/\D/g, '').slice(0, 10),
-                          }))
-                        }
-                        placeholder="9876543210"
-                        className="w-full px-3 py-2.5 text-sm bg-transparent text-[#171412] placeholder:text-[#8C8275] focus:outline-none"
-                      />
+                      <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F2EDE4] border border-[#E4DDD0]">
+                        {(['Male', 'Female', 'Other'] as const).map((g) => {
+                          const selected = form.gender === g;
+                          return (
+                            <button
+                              key={g}
+                              type="button"
+                              onClick={() => setForm((s) => ({ ...s, gender: g }))}
+                              className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                selected
+                                  ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                                  : 'text-[#635B52] hover:text-[#171412]'
+                              }`}
+                            >
+                              {g}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-semibold text-[#171412] mb-1.5">
+                        Registration Type
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F2EDE4] border border-[#E4DDD0]">
+                        {(['Student', 'Other'] as const).map((rt) => {
+                          const selected = form.registrationType === rt;
+                          return (
+                            <button
+                              key={rt}
+                              type="button"
+                              onClick={() => setForm((s) => ({ ...s, registrationType: rt }))}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                selected
+                                  ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                                  : 'text-[#635B52] hover:text-[#171412]'
+                              }`}
+                            >
+                              {rt}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Password */}
-                <div>
-                  <label
-                    htmlFor="reg-password"
-                    className="block text-xs font-semibold text-[#171412] mb-1.5"
-                  >
-                    Portal Password
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="reg-password"
-                      type="password"
-                      required
-                      minLength={6}
-                      value={form.password}
-                      onChange={(e) => setForm((s) => ({ ...s, password: e.target.value }))}
-                      placeholder="Create a password (min 6 characters)"
-                      className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                    />
+                {/* Section 02: Contact & Portal Credentials */}
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 pb-1.5 border-b border-[#EFE9DE]">
+                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#E9F3EF] text-[#215747]">
+                      02
+                    </span>
+                    <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                      Contact &amp; Portal Credentials
+                    </span>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {/* Gmail */}
+                    <div>
+                      <label
+                        htmlFor="reg-gmail"
+                        className="block text-xs font-semibold text-[#171412] mb-1.5"
+                      >
+                        Gmail Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="reg-gmail"
+                          type="email"
+                          required
+                          value={form.gmail}
+                          onChange={(e) => setForm((s) => ({ ...s, gmail: e.target.value }))}
+                          placeholder="teamleader@gmail.com"
+                          className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Mobile Number with +91 prefix */}
+                    <div>
+                      <label
+                        htmlFor="reg-mobile"
+                        className="block text-xs font-semibold text-[#171412] mb-1.5"
+                      >
+                        Mobile Number
+                      </label>
+                      <div className="flex items-center rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] focus-within:ring-2 focus-within:ring-[#E85D3F]/25 focus-within:border-[#E85D3F] overflow-hidden">
+                        <span className="pl-3 pr-2.5 py-2.5 text-xs font-mono-code font-semibold text-[#635B52] border-r border-[#E4DDD0] bg-[#F4EFE6] flex items-center gap-1 shrink-0">
+                          <Phone className="w-3.5 h-3.5 text-[#8C8275]" />
+                          +91
+                        </span>
+                        <input
+                          id="reg-mobile"
+                          type="tel"
+                          required
+                          maxLength={10}
+                          value={form.mobileNumber}
+                          onChange={(e) =>
+                            setForm((s) => ({
+                              ...s,
+                              mobileNumber: e.target.value.replace(/\D/g, '').slice(0, 10),
+                            }))
+                          }
+                          placeholder="9876543210"
+                          className="w-full px-3 py-2.5 text-sm bg-transparent text-[#171412] placeholder:text-[#8C8275] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Password */}
+                  <div>
+                    <label
+                      htmlFor="reg-password"
+                      className="block text-xs font-semibold text-[#171412] mb-1.5"
+                    >
+                      Portal Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        id="reg-password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={form.password}
+                        onChange={(e) => setForm((s) => ({ ...s, password: e.target.value }))}
+                        placeholder="Create a password (min 6 characters)"
+                        className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8C8275] hover:text-[#171412] cursor-pointer"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                {/* Gender */}
-                <div>
-                  <span className="block text-xs font-semibold text-[#171412] mb-2">Gender</span>
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {(['Male', 'Female', 'Other'] as const).map((g) => {
-                      const selected = form.gender === g;
-                      return (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => setForm((s) => ({ ...s, gender: g }))}
-                          className={`py-2.5 px-4 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                            selected
-                              ? 'bg-[#171412] border-[#171412] text-[#FFFDF9] shadow-2xs'
-                              : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52] hover:border-[#CFC5B4]'
-                          }`}
-                        >
-                          {g}
-                        </button>
-                      );
-                    })}
+                {/* Section 03: Academic / Organization Details */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 pb-1.5 border-b border-[#EFE9DE]">
+                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#F2EDE4] text-[#171412]">
+                      03
+                    </span>
+                    <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                      {form.registrationType === 'Student'
+                        ? 'Academic Institution'
+                        : 'Organization Details'}
+                    </span>
                   </div>
-                </div>
-
-                {/* Registration Type: Student / Other */}
-                <div>
-                  <span className="block text-xs font-semibold text-[#171412] mb-2">
-                    Registration Type
-                  </span>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {(['Student', 'Other'] as const).map((rt) => {
-                      const selected = form.registrationType === rt;
-                      return (
-                        <button
-                          key={rt}
-                          type="button"
-                          onClick={() => setForm((s) => ({ ...s, registrationType: rt }))}
-                          className={`py-2.5 px-4 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                            selected
-                              ? 'bg-[#171412] border-[#171412] text-[#FFFDF9] shadow-2xs'
-                              : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52] hover:border-[#CFC5B4]'
-                          }`}
-                        >
-                          {rt}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
 
                 {form.registrationType === 'Student' ? (
                   <div className="space-y-4 rounded-2xl bg-[#FAF7F2]/60 border border-[#E4DDD0] p-4">
@@ -584,6 +639,7 @@ export const RegistrationPage: React.FC = () => {
                     </div>
                   </div>
                 )}
+                </div>
 
                 <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#EFE9DE]">
                   <p className="text-xs text-[#635B52]">

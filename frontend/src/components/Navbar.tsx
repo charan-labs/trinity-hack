@@ -318,97 +318,111 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate }) => {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="lg:hidden border-t border-[#E4DDD0] bg-[#FAF7F2] px-4 py-4 shadow-lg space-y-3">
-          <div>
-            <div className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275] px-2 mb-1.5">
+        <div className="lg:hidden border-t border-[#E4DDD0] bg-[#FAF7F2] px-4 py-4 shadow-lg space-y-4 max-h-[82vh] overflow-y-auto no-scrollbar">
+          {/* Primary Pages (6 items = 3 balanced rows of 2) */}
+          <nav className="grid grid-cols-2 gap-2" aria-label="Mobile Navigation">
+            <a
+              href="#home"
+              onClick={(e) => handleLinkClick(e, 'home')}
+              className={`px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition-colors ${
+                activePage === 'home'
+                  ? 'bg-[#171412] border-[#171412] text-[#FFFDF9]'
+                  : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#171412] hover:bg-[#EFE9DE]'
+              }`}
+            >
+              Home
+            </a>
+            {TOP_NAV_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={item.href}
+                onClick={(e) => handleLinkClick(e, item.id)}
+                className={`px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition-colors ${
+                  activePage === item.id
+                    ? 'bg-[#171412] border-[#171412] text-[#FFFDF9]'
+                    : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#171412] hover:bg-[#EFE9DE]'
+                }`}
+              >
+                {item.label}
+              </a>
+            ))}
+            <a
+              href="#spoc"
+              onClick={(e) => handleLinkClick(e, 'spoc')}
+              className={`px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition-colors ${
+                activePage === 'spoc'
+                  ? 'bg-[#171412] border-[#171412] text-[#FFFDF9]'
+                  : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#171412] hover:bg-[#EFE9DE]'
+              }`}
+            >
+              Know Your SPOC
+            </a>
+          </nav>
+
+          {/* About */}
+          <div className="border-t border-[#E4DDD0] pt-3">
+            <div className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275] px-1 mb-2">
               About
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               {ABOUT_DROPDOWN_ITEMS.map((sub) => (
                 <a
                   key={sub.id}
                   href={sub.href}
                   onClick={(e) => handleLinkClick(e, sub.id)}
-                  className={`px-3 py-2 text-xs font-semibold rounded-xl transition-colors ${
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors flex items-center justify-between ${
                     activePage === sub.id
-                      ? 'bg-[#171412] text-[#FFFDF9]'
-                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
+                      ? 'bg-[#171412] border-[#171412] text-[#FFFDF9]'
+                      : 'bg-[#FFFDF9] border-[#EFE9DE] text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
                   }`}
                 >
-                  {sub.label}
+                  <span>{sub.label}</span>
+                  <span className="text-[10px] opacity-70 font-normal">{sub.desc}</span>
                 </a>
               ))}
             </div>
           </div>
 
+          {/* Guidelines */}
           <div className="border-t border-[#E4DDD0] pt-3">
-            <div className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275] px-2 mb-1.5">
+            <div className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275] px-1 mb-2">
               Guidelines
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {GUIDELINES_DROPDOWN_ITEMS.map((sub) => (
                 <a
                   key={sub.id}
                   href={sub.href}
                   onClick={(e) => handleLinkClick(e, sub.id)}
-                  className={`px-3 py-2 text-xs font-semibold rounded-xl transition-colors ${
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors flex items-center justify-between ${
                     activePage === sub.id
-                      ? 'bg-[#171412] text-[#FFFDF9]'
-                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
+                      ? 'bg-[#171412] border-[#171412] text-[#FFFDF9]'
+                      : 'bg-[#FFFDF9] border-[#EFE9DE] text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
                   }`}
                 >
-                  {sub.label}
+                  <span>{sub.label}</span>
+                  <span className="text-[10px] opacity-70 font-normal">{sub.desc}</span>
                 </a>
               ))}
             </div>
           </div>
 
-          <div className="border-t border-[#E4DDD0] pt-3">
-            <nav className="grid grid-cols-2 sm:grid-cols-3 gap-1.5" aria-label="Mobile Navigation">
-              <a
-                href="#home"
-                onClick={(e) => handleLinkClick(e, 'home')}
-                className={`px-3 py-2 text-xs font-semibold rounded-xl transition-colors ${
-                  activePage === 'home'
-                    ? 'bg-[#171412] text-[#FFFDF9]'
-                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
-                }`}
-              >
-                Home
-              </a>
-              {TOP_NAV_ITEMS.map((item) => (
-                <a
-                  key={item.id}
-                  href={item.href}
-                  onClick={(e) => handleLinkClick(e, item.id)}
-                  className={`px-3 py-2 text-xs font-semibold rounded-xl transition-colors ${
-                    activePage === item.id
-                      ? 'bg-[#171412] text-[#FFFDF9]'
-                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
-                  }`}
-                >
-                  {item.label}
-                </a>
-              ))}
-              <a
-                href="#spoc"
-                onClick={(e) => handleLinkClick(e, 'spoc')}
-                className={`px-3 py-2 text-xs font-semibold rounded-xl transition-colors ${
-                  activePage === 'spoc'
-                    ? 'bg-[#171412] text-[#FFFDF9]'
-                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]'
-                }`}
-              >
-                Know Your SPOC
-              </a>
-              <a
-                href="#login"
-                onClick={(e) => handleLinkClick(e, 'login')}
-                className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#E85D3F] text-[#FFFDF9] text-center"
-              >
-                Login
-              </a>
-            </nav>
+          {/* Full-width Action Row */}
+          <div className="border-t border-[#E4DDD0] pt-3 grid grid-cols-2 gap-2">
+            <a
+              href="#register"
+              onClick={(e) => handleLinkClick(e, 'register')}
+              className="px-3.5 py-2.5 text-xs font-bold rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] hover:bg-[#2A6F5B] hover:text-[#FFFDF9] text-center transition-colors"
+            >
+              Register Team
+            </a>
+            <a
+              href="#login"
+              onClick={(e) => handleLinkClick(e, 'login')}
+              className="px-3.5 py-2.5 text-xs font-bold rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-center transition-colors shadow-xs"
+            >
+              Login
+            </a>
           </div>
         </div>
       )}

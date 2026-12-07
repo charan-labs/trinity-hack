@@ -115,15 +115,15 @@ export const HeroSection: React.FC = () => {
         <div className="absolute top-12 -right-24 w-115 h-115 rounded-full bg-[#F0DEC0]/45 blur-3xl pointer-events-none" />
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-          <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             {/* Left: Editorial Hero Copy */}
-            <div className="lg:col-span-6 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52] text-xs font-medium shadow-2xs">
-                <Sparkles className="w-3.5 h-3.5 text-[#E85D3F]" />
-                {INSTITUTION_INFO.name} (Autonomous), Peddapalli
+            <div className="lg:col-span-6 min-w-0 space-y-5 sm:space-y-6">
+              <div className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52] text-[11px] sm:text-xs font-medium shadow-2xs max-w-full">
+                <Sparkles className="w-3.5 h-3.5 text-[#E85D3F] shrink-0" />
+                <span className="truncate">{INSTITUTION_INFO.name} (Autonomous), Peddapalli</span>
               </div>
 
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.06] text-[#171412]">
+              <h1 className="font-display text-[2rem] sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.08] sm:leading-[1.06] text-[#171412]">
                 TRINITY HACK 2.0,{' '}
                 <span className="relative inline-block text-[#E85D3F]">
                   composed
@@ -145,40 +145,40 @@ export const HeroSection: React.FC = () => {
                 for real prototypes.
               </h1>
 
-              <p className="text-base sm:text-lg text-[#635B52] leading-relaxed max-w-xl">
+              <p className="text-sm sm:text-lg text-[#635B52] leading-relaxed max-w-xl">
                 An inter-college engineering challenge taking 100&ndash;150 teams from a 4-week
                 incubation sprint to a{' '}
                 <strong className="text-[#171412] font-semibold">24-hour offline Grand Finale</strong>{' '}
                 for the Top 20 teams at Peddapalli.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3.5 pt-1">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-1">
                 <a
                   href="#problems"
-                  className="group inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] font-semibold text-sm shadow-md shadow-[#E85D3F]/20 transition-all"
+                  className="group inline-flex items-center justify-center gap-2.5 px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] font-semibold text-sm shadow-md shadow-[#E85D3F]/20 transition-all"
                 >
                   Explore Problem Statements
                   <CustomCurvedArrow className="w-5 h-4" />
                 </a>
                 <a
                   href="#guidelines-institutes"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F2EDE4] border border-[#DFD7C8] text-[#171412] font-semibold text-sm transition-all shadow-2xs"
+                  className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F2EDE4] border border-[#DFD7C8] text-[#171412] font-semibold text-sm transition-all shadow-2xs"
                 >
                   Read Guidelines
                 </a>
               </div>
 
-              <div className="inline-flex flex-wrap items-center gap-3.5 px-4 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#E4DDD0] shadow-2xs">
+              <div className="flex sm:inline-flex flex-wrap items-center justify-between sm:justify-start gap-2.5 sm:gap-3.5 px-3.5 sm:px-4 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#E4DDD0] shadow-2xs w-full sm:w-auto">
                 <span className="inline-flex items-center gap-2 text-xs font-medium text-[#635B52]">
-                  <span className="w-2 h-2 rounded-full bg-[#2A6F5B]" />
+                  <span className="w-2 h-2 rounded-full bg-[#2A6F5B] shrink-0" />
                   <span>
                     <strong className="font-semibold text-[#171412]">New Team Leader?</strong>{' '}
-                    Create your squad
+                    <span className="hidden xs:inline">Create your squad</span>
                   </span>
                 </span>
                 <a
                   href="#register"
-                  className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E9F3EF] hover:bg-[#2A6F5B] text-[#215747] hover:text-[#FFFDF9] border border-[#CBE2D8] hover:border-[#2A6F5B] text-xs font-bold transition-all"
+                  className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E9F3EF] hover:bg-[#2A6F5B] text-[#215747] hover:text-[#FFFDF9] border border-[#CBE2D8] hover:border-[#2A6F5B] text-xs font-bold transition-all shrink-0"
                 >
                   Register Your Team
                   <CustomArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
@@ -202,18 +202,18 @@ export const HeroSection: React.FC = () => {
             </div>
 
             {/* Right: Clickable Cadence-Style Pulse Card */}
-            <div className="lg:col-span-6">
-              <div className="paper-card rounded-3xl p-6 shadow-lg shadow-[#171412]/5 space-y-5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="font-mono-code text-[11px] font-medium uppercase tracking-widest text-[#8C8275] block">
+            <div className="lg:col-span-6 min-w-0">
+              <div className="paper-card rounded-3xl p-4 sm:p-6 shadow-lg shadow-[#171412]/5 space-y-4 sm:space-y-5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="font-mono-code text-[10px] sm:text-[11px] font-medium uppercase tracking-widest text-[#8C8275] block">
                       DEC 15, 2026 &bull; PEDDAPALLI
                     </span>
-                    <h2 className="font-display font-bold text-lg text-[#171412] mt-0.5">
+                    <h2 className="font-display font-bold text-base sm:text-lg text-[#171412] mt-0.5">
                       Hackathon Pulse &amp; Updates
                     </h2>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[11px] font-semibold shrink-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#2A6F5B] animate-pulse" />
                     Live
                   </span>
@@ -226,31 +226,31 @@ export const HeroSection: React.FC = () => {
                       <a
                         key={item.id}
                         href={style.href}
-                        className="group rounded-xl bg-[#FAF7F2] hover:bg-[#FFFDF9] border border-[#EFE9DE] px-4 py-3 flex items-center justify-between gap-3 hover:border-[#CFC5B4] hover:shadow-2xs transition-all"
+                        className="group rounded-xl bg-[#FAF7F2] hover:bg-[#FFFDF9] border border-[#EFE9DE] px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3 hover:border-[#CFC5B4] hover:shadow-2xs transition-all"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="font-mono-code text-[11px] font-medium text-[#8C8275] shrink-0 w-20">
+                        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                          <span className="font-mono-code text-[10px] sm:text-[11px] font-medium text-[#8C8275] shrink-0 w-16 sm:w-20">
                             {item.date}
                           </span>
                           <span className={`w-2 h-2 rounded-full shrink-0 ${style.dot}`} />
-                          <span className="text-sm font-semibold text-[#171412] group-hover:text-[#E85D3F] transition-colors truncate">
+                          <span className="text-xs sm:text-sm font-semibold text-[#171412] group-hover:text-[#E85D3F] transition-colors truncate">
                             {item.title}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                           <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-md font-mono-code text-[10px] font-semibold border ${style.pill}`}
+                            className={`inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded-md font-mono-code text-[10px] font-semibold border ${style.pill}`}
                           >
                             {item.tag}
                           </span>
-                          <CustomDiagonalArrow className="w-3.5 h-3.5 text-[#8C8275] group-hover:text-[#E85D3F]" />
+                          <CustomDiagonalArrow className="w-3.5 h-3.5 text-[#8C8275] group-hover:text-[#E85D3F] hidden sm:block" />
                         </div>
                       </a>
                     );
                   })}
                 </div>
 
-                <div className="rounded-xl bg-[#171412] text-[#F9F6F0] px-4 py-3 flex items-center justify-between gap-3">
+                <div className="rounded-xl bg-[#171412] text-[#F9F6F0] px-3.5 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-medium">
                     <Clock className="w-4 h-4 text-[#E85D3F] shrink-0" />
                     <span>
@@ -269,7 +269,7 @@ export const HeroSection: React.FC = () => {
           </div>
 
           {/* Unified Stats Strip */}
-          <div className="paper-card rounded-2xl p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-4 gap-6 divide-y sm:divide-y-0 sm:divide-x divide-[#EFE9DE]">
+          <div className="paper-card rounded-2xl p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6 lg:divide-x divide-[#EFE9DE]">
             {[
               { value: '100–150', label: 'Inter-College Teams', sub: '3–6 members per squad' },
               { value: '3 Panels', label: 'Dedicated Domains', sub: 'AI/SW, Hardware/IoT, Social' },
