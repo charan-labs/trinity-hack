@@ -297,12 +297,27 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
   const clientIp = getClientIp(req);
 
   try {
+    // Support UptimeRobot / Render health checks (both GET and HEAD) without rate-limit interference
+    if (
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      (pathname === '/api/health' || pathname === '/')
+    ) {
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ ok: true, status: 'UP' }));
+      return;
+    }
+
     // Tiered configurable rate limiting
     const isAuthRoute =
       pathname === '/api/auth/login' ||
       pathname === '/api/auth/team-login' ||
       pathname === '/api/public/register';
-    const isPublicRoute = pathname.startsWith('/api/public/') || pathname === '/api/health';
+    const isPublicRoute = pathname.startsWith('/api/public/');
     const rateResult = isAuthRoute
       ? checkRateLimit(`auth:${clientIp}`, RATE_LIMIT_CONFIG.authIpMax, RATE_LIMIT_CONFIG.authWindowMs)
       : isPublicRoute
@@ -320,11 +335,6 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           'X-RateLimit-Remaining': '0',
         }
       );
-      return;
-    }
-
-    if (req.method === 'GET' && pathname === '/api/health') {
-      sendJson(res, 200, { ok: true });
       return;
     }
 

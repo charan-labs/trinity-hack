@@ -112,7 +112,33 @@ firebase deploy --only hosting --project trinity-hack
 
 ---
 
-## 3. Production Security Checklist
+## 3. UptimeRobot Monitoring (Keep Render Awake)
+
+Render's free tier spins down after 15 minutes of inactivity. Use [UptimeRobot](https://uptimerobot.com) (free tier) to monitor both services and keep the backend warm.
+
+[`backend/src/index.ts`](./backend/src/index.ts) handles both `GET` and `HEAD` requests on `/api/health` and `/` returning HTTP `200` with `{"ok":true,"status":"UP"}`.
+
+### 3.1 Backend Monitor (Render Keep-Alive)
+
+| Field | Value |
+|---|---|
+| **Monitor Type** | `HTTP(s)` *(or `Keyword` checking for `"status":"UP"`)* |
+| **Friendly Name** | `Trinity Hack Backend` |
+| **URL (or IP)** | `https://trinity-hack-backend.onrender.com/api/health` |
+| **Monitoring Interval** | `5 minutes` (or `10 minutes`) |
+
+### 3.2 Frontend Monitor (Firebase Hosting)
+
+| Field | Value |
+|---|---|
+| **Monitor Type** | `HTTP(s)` |
+| **Friendly Name** | `Trinity Hack Frontend` |
+| **URL (or IP)** | `https://trinity-hack.web.app` |
+| **Monitoring Interval** | `5 minutes` |
+
+---
+
+## 4. Production Security Checklist
 
 - **RBAC Enforcement**: Enforced on both backend endpoints ([`backend/src/index.ts`](./backend/src/index.ts)) and Dashboard UI ([`DashboardPage.tsx`](./frontend/src/components/DashboardPage.tsx)) across `DEVELOPER`, `CO-ORDINATOR`, `SPOC`, `OPERATOR`, and `TEAM_LEADER`.
 - **Secrets Isolation**: `.env`, `backend/.env`, `.env.local`, `frontend/.env.production`, `.firebase/`, and `firebase-debug.log` are excluded by [`.gitignore`](./.gitignore). No secrets are shipped in `frontend/dist`.
