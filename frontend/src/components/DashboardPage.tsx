@@ -97,6 +97,7 @@ const EMPTY_TEAM_FORM: Omit<TeamMember, 'id'> = {
   department: '',
   responsibilities: '',
   email: '',
+  phone: '',
   category: 'Leadership',
   initials: '',
 };
@@ -629,6 +630,7 @@ export const DashboardPage: React.FC = () => {
       department: implTeamForm.department.trim(),
       responsibilities: implTeamForm.responsibilities.trim(),
       email: implTeamForm.email.trim(),
+      phone: (implTeamForm.phone || '').trim(),
       category: implTeamForm.category,
       initials: (implTeamForm.initials.trim() || computeInitials(name)).toUpperCase().slice(0, 3),
     };
@@ -676,6 +678,7 @@ export const DashboardPage: React.FC = () => {
       department: item.department,
       responsibilities: item.responsibilities,
       email: item.email,
+      phone: item.phone || '',
       category: item.category,
       initials: item.initials,
     });
@@ -2713,6 +2716,11 @@ export const DashboardPage: React.FC = () => {
                                   <div className="text-[11px] text-[#2B59C3] font-medium truncate">
                                     {member.email}
                                   </div>
+                                  {member.phone && (
+                                    <div className="text-[11px] font-mono-code text-[#2A6F5B] mt-0.5">
+                                      {member.phone}
+                                    </div>
+                                  )}
                                 </div>
                               </td>
                               <td className="py-3.5 px-4">
@@ -3949,18 +3957,32 @@ export const DashboardPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
-                  Email Address *
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={implTeamForm.email}
-                  onChange={(e) => setImplTeamForm((f) => ({ ...f, email: e.target.value }))}
-                  placeholder="office.tcek@gmail.com"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={implTeamForm.email}
+                    onChange={(e) => setImplTeamForm((f) => ({ ...f, email: e.target.value }))}
+                    placeholder="office.tcek@gmail.com"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Mobile Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={implTeamForm.phone || ''}
+                    onChange={(e) => setImplTeamForm((f) => ({ ...f, phone: e.target.value }))}
+                    placeholder="+91 98765 43210"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20 focus:border-[#E85D3F]"
+                  />
+                </div>
               </div>
 
               <div>

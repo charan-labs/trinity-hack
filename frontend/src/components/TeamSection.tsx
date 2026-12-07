@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Mail, Users } from 'lucide-react';
+import { Mail, Phone, Users } from 'lucide-react';
 import { IMPLEMENTATION_TEAM } from '../data/hackathonData';
 import { fetchSiteContent } from '../lib/api';
 import { TeamMember } from '../types/hackathon';
@@ -131,7 +131,7 @@ export const TeamSection: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-[#EFE9DE]">
+                <div className="mt-4 pt-3 border-t border-[#EFE9DE] flex flex-wrap items-center justify-between gap-2">
                   <a
                     href={`mailto:${member.email}`}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2B59C3] hover:text-[#1E4193] transition-colors"
@@ -139,6 +139,15 @@ export const TeamSection: React.FC = () => {
                     <Mail className="w-3.5 h-3.5" />
                     {member.email}
                   </a>
+                  {member.phone && (
+                    <a
+                      href={`tel:${member.phone.replace(/\s+/g, '')}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2A6F5B] hover:text-[#1F5344] transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      {member.phone}
+                    </a>
+                  )}
                 </div>
               </div>
             ))}

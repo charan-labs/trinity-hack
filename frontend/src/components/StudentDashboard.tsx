@@ -773,6 +773,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           rows={5}
                           value={proposedSolution}
                           onChange={(e) => setProposedSolution(e.target.value)}
+                          onCopy={(e) => e.preventDefault()}
+                          onPaste={(e) => e.preventDefault()}
+                          onCut={(e) => e.preventDefault()}
+                          onContextMenu={(e) => e.preventDefault()}
+                          onKeyDown={(e) => {
+                            if (
+                              (e.ctrlKey || e.metaKey) &&
+                              ['c', 'v', 'x'].includes(e.key.toLowerCase())
+                            ) {
+                              e.preventDefault();
+                            }
+                          }}
                           placeholder="Describe your proposed technical solution, workflow, tech stack, and expected outcomes (minimum 20 characters)..."
                           className="w-full px-4 py-3 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
                         />

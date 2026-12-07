@@ -58,6 +58,7 @@ export interface TeamMember {
   department: string;
   responsibilities: string;
   email: string;
+  phone?: string;
   category: 'Leadership' | 'Technical' | 'Operations' | 'Evaluation';
   initials: string;
 }
