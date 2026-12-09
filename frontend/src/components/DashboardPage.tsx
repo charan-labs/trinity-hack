@@ -1166,11 +1166,9 @@ export const DashboardPage: React.FC = () => {
     setError(null);
     try {
       const res = await bulkPublishProblemStatements(selectedPsIds);
+      void res;
       setConfirmBulkPublishOpen(false);
       setSelectedPsIds([]);
-      setActionMsg(
-        `Published ${res.publishedCount} problem statement${res.publishedCount === 1 ? '' : 's'}: ${res.psIds.join(', ')}.`
-      );
       await loadProblemStatements();
       if (isDeveloper) {
         const logs = await fetchAuditLogs();
@@ -1211,7 +1209,7 @@ export const DashboardPage: React.FC = () => {
   };
 
   if (!loadingTeams && !currentUser) {
-  return (
+    return (
       <div className="min-h-screen bg-[#F9F6F0] text-[#171412] flex items-center justify-center p-4">
         <div className="paper-card rounded-3xl max-w-md w-full p-8 text-center space-y-5 shadow-md">
           <div className="w-12 h-12 rounded-2xl bg-[#FCEEE9] border border-[#F3D2C9] text-[#E85D3F] flex items-center justify-center mx-auto">
@@ -1250,6 +1248,48 @@ export const DashboardPage: React.FC = () => {
   if (!loadingTeams && currentUser?.role === 'TEAM_LEADER') {
     return <StudentDashboard currentUser={currentUser} onSignOut={handleSignOut} />;
   }
+
+  const renderPsPaginationBar = (position: 'top' | 'bottom') => (
+    <div
+      className={`px-4 py-3 ${
+        position === 'top' ? 'border-b' : 'border-t'
+      } border-[#E4DDD0] bg-[#FAF7F2]/70 flex flex-wrap items-center justify-between gap-3 text-xs text-[#635B52]`}
+    >
+      <span>
+        Showing <strong className="text-[#171412]">{psItems.length}</strong> of{' '}
+        <strong className="text-[#171412]">{psTotal}</strong> results
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={psPage <= 1}
+          onClick={() => {
+            setPsPage((p) => Math.max(1, p - 1));
+            workspaceContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#171412] disabled:opacity-40 cursor-pointer"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+          Prev
+        </button>
+        <span className="font-mono-code text-[11px] font-semibold px-2">
+          Page {psPage} / {psTotalPages}
+        </span>
+        <button
+          type="button"
+          disabled={psPage >= psTotalPages}
+          onClick={() => {
+            setPsPage((p) => Math.min(psTotalPages, p + 1));
+            workspaceContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#171412] disabled:opacity-40 cursor-pointer"
+        >
+          Next
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div
@@ -1541,24 +1581,24 @@ export const DashboardPage: React.FC = () => {
       {/* Main Workspace Canvas */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Top Workspace Action Bar (aligned with sidebar brand header) */}
-        <div className="bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0] px-5 sm:px-8 py-3.5 lg:min-h-19 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div>
+        <div className="bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0] px-5 sm:px-6 py-3.5 lg:min-h-19 flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="font-display text-xl sm:text-2xl font-bold text-[#171412] tracking-tight leading-none">
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-[#171412] tracking-tight leading-none whitespace-nowrap">
                 {tabTitles[activeTab].title}
               </h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[10px] font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[10px] font-semibold whitespace-nowrap shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#2A6F5B]" />
                 Turso Live
               </span>
             </div>
-            <p className="text-xs text-[#635B52] mt-1">{tabTitles[activeTab].subtitle}</p>
+            <p className="text-xs text-[#635B52] mt-1 truncate">{tabTitles[activeTab].subtitle}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 shrink-0">
             <a
               href="#home"
-              className="lg:hidden inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412]"
+              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412]"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Home
@@ -1567,7 +1607,7 @@ export const DashboardPage: React.FC = () => {
               type="button"
               onClick={() => void loadAll()}
               disabled={loadingTeams}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] cursor-pointer disabled:opacity-60 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] whitespace-nowrap cursor-pointer disabled:opacity-60 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingTeams ? 'animate-spin' : ''}`} />
               Refresh
@@ -1584,12 +1624,12 @@ export const DashboardPage: React.FC = () => {
               </button>
             )}
             {activeTab === 'problems' && canViewProblems && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={exportingPs}
                   onClick={handleExportPsExcel}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-[#2A6F5B]" />
                   {exportingPs ? 'Exporting...' : 'Export Excel'}
@@ -1599,7 +1639,7 @@ export const DashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={openPsImportModal}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
                     >
                       <Upload className="w-3.5 h-3.5 text-[#E85D3F]" />
                       Import Excel
@@ -1608,18 +1648,20 @@ export const DashboardPage: React.FC = () => {
                       type="button"
                       disabled={selectedPsIds.length === 0}
                       onClick={() => setConfirmBulkPublishOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      title="Publish Selected Problem Statements"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      Publish Selected{selectedPsIds.length > 0 ? ` (${selectedPsIds.length})` : ''}
+                      Publish{selectedPsIds.length > 0 ? ` (${selectedPsIds.length})` : ''}
                     </button>
                     <button
                       type="button"
                       onClick={openCreatePsModal}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                      title="Add Problem Statement"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Add Problem Statement
+                      Add Statement
                     </button>
                   </>
                 )}
@@ -1649,8 +1691,16 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
           {actionMsg && (
-            <div className="rounded-2xl bg-[#E9F3EF] border border-[#CBE2D8] p-4 text-xs font-semibold text-[#215747]">
-              {actionMsg}
+            <div className="rounded-2xl bg-[#E9F3EF] border border-[#CBE2D8] px-4 py-3 text-xs font-semibold text-[#215747] flex items-center justify-between gap-3">
+              <span>{actionMsg}</span>
+              <button
+                type="button"
+                onClick={() => setActionMsg(null)}
+                aria-label="Dismiss notification"
+                className="p-1 rounded-lg hover:bg-[#CBE2D8]/50 text-[#215747] cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 
@@ -2020,6 +2070,7 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 ) : (
                   <>
+                    {renderPsPaginationBar('top')}
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse min-w-210">
                         <thead>
@@ -2035,13 +2086,13 @@ export const DashboardPage: React.FC = () => {
                                 />
                               </th>
                             )}
-                            <th className="py-3.5 px-4">PS ID</th>
-                            <th className="py-3.5 px-4">Title</th>
-                            <th className="py-3.5 px-4">Domain / Theme</th>
-                            <th className="py-3.5 px-4">Created Date</th>
-                            <th className="py-3.5 px-4">Year</th>
-                            <th className="py-3.5 px-4">Status</th>
-                            <th className="py-3.5 px-4 text-right">Actions</th>
+                            <th className="py-3.5 px-4 whitespace-nowrap">PS ID</th>
+                            <th className="py-3.5 px-4 whitespace-nowrap">Title</th>
+                            <th className="py-3.5 px-4 whitespace-nowrap">Domain / Theme</th>
+                            <th className="py-3.5 px-4 whitespace-nowrap">Created Date</th>
+                            <th className="py-3.5 px-4 whitespace-nowrap">Year</th>
+                            <th className="py-3.5 px-4 whitespace-nowrap">Status</th>
+                            <th className="py-3.5 px-4 text-right whitespace-nowrap">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#EFE9DE] text-sm">
@@ -2169,41 +2220,7 @@ export const DashboardPage: React.FC = () => {
                     </div>
 
                     {/* Pagination Bar */}
-                    <div className="px-4 py-3 border-t border-[#E4DDD0] bg-[#FAF7F2]/70 flex flex-wrap items-center justify-between gap-3 text-xs text-[#635B52]">
-                      <span>
-                        Showing <strong className="text-[#171412]">{psItems.length}</strong> of{' '}
-                        <strong className="text-[#171412]">{psTotal}</strong> results
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={psPage <= 1}
-                          onClick={() => {
-                            setPsPage((p) => Math.max(1, p - 1));
-                            workspaceContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#171412] disabled:opacity-40 cursor-pointer"
-                        >
-                          <ChevronLeft className="w-3.5 h-3.5" />
-                          Prev
-                        </button>
-                        <span className="font-mono-code text-[11px] font-semibold px-2">
-                          Page {psPage} / {psTotalPages}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={psPage >= psTotalPages}
-                          onClick={() => {
-                            setPsPage((p) => Math.min(psTotalPages, p + 1));
-                            workspaceContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#171412] disabled:opacity-40 cursor-pointer"
-                        >
-                          Next
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
+                    {renderPsPaginationBar('bottom')}
                   </>
                 )}
               </div>
@@ -3363,7 +3380,7 @@ export const DashboardPage: React.FC = () => {
                 u.role.toLowerCase().includes(q)
             );
 
-  return (
+            return (
               <div className="space-y-6">
                 {/* Summary Strip */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
