@@ -10,6 +10,7 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
   GraduationCap,
   Loader2,
@@ -23,11 +24,13 @@ import {
   Send,
   Shield,
   Trash2,
+  Upload,
   UserCheck,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { IMPLEMENTATION_TEAM, SPOC_DIRECTORY } from '../data/hackathonData';
 import { SpocInfo, TeamMember } from '../types/hackathon';
 import { AutocompleteInput } from './AutocompleteInput';
@@ -39,6 +42,7 @@ import {
   apiUrl,
   AuditLogEntry,
   AuthUser,
+  bulkImportProblemStatements,
   bulkPublishProblemStatements,
   clearAuthToken,
   createAdminUser,
@@ -195,6 +199,14 @@ export const DashboardPage: React.FC = () => {
   const [selectedPsIds, setSelectedPsIds] = useState<number[]>([]);
   const [confirmBulkPublishOpen, setConfirmBulkPublishOpen] = useState(false);
   const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [psImportModalOpen, setPsImportModalOpen] = useState(false);
+  const [psImportFilename, setPsImportFilename] = useState<string | null>(null);
+  const [psImportRows, setPsImportRows] = useState<
+    Array<{ rowNum: number; data: ProblemStatementInput; errors: string[] }>
+  >([]);
+  const [psImportError, setPsImportError] = useState<string | null>(null);
+  const [importingPs, setImportingPs] = useState(false);
+  const [exportingPs, setExportingPs] = useState(false);
 
   // Courses & Departments Management state
   const [courseOptions, setCourseOptions] = useState<AcademicOption[]>([]);
@@ -752,6 +764,245 @@ export const DashboardPage: React.FC = () => {
     a.download = 'trinity-hack-registered-teams.csv';
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportPsExcel = async () => {
+    setExportingPs(true);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const [sortBy, sortOrder] = psSort.split(':') as [string, 'asc' | 'desc'];
+      const res = await fetchAdminProblemStatements({
+        search: psSearch || undefined,
+        status: psStatusFilter !== 'ALL' ? psStatusFilter : undefined,
+        category: psCategoryFilter !== 'All' ? psCategoryFilter : undefined,
+        domain: psDomainFilter !== 'All' ? psDomainFilter : undefined,
+        sortBy,
+        sortOrder,
+        page: 1,
+        pageSize: 500,
+      });
+      if (res.items.length === 0) {
+        setError('No problem statements match the current filters to export.');
+        return;
+      }
+      const sheetRows = res.items.map((item) => ({
+        'PS ID': item.psId,
+        Title: item.title,
+        Description: item.description,
+        Domain: item.domain,
+        Category: item.category,
+        Organization: item.organization,
+        Status: item.status,
+        'Updated At': item.updatedAt,
+      }));
+      const worksheet = XLSX.utils.json_to_sheet(sheetRows);
+      worksheet['!cols'] = [
+        { wch: 14 },
+        { wch: 36 },
+        { wch: 52 },
+        { wch: 20 },
+        { wch: 18 },
+        { wch: 28 },
+        { wch: 12 },
+        { wch: 22 },
+      ];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Problem Statements');
+      XLSX.writeFile(workbook, 'trinity-hack-problem-statements.xlsx');
+      setActionMsg(`Exported ${res.items.length} problem statement(s) to Excel.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to export problem statements.');
+    } finally {
+      setExportingPs(false);
+    }
+  };
+
+  const handleDownloadPsSampleExcel = () => {
+    const sampleRows = [
+      {
+        Title: 'Smart Campus Energy Optimizer',
+        Description:
+          'Build an IoT and AI-driven dashboard to monitor classroom power usage and automate HVAC/lighting schedules.',
+        Domain: 'Smart Automation',
+        Category: 'Interdisciplinary',
+        Organization: 'Trinity College of Engineering & Technology',
+        Status: 'DRAFT',
+      },
+    ];
+    const worksheet = XLSX.utils.json_to_sheet(sampleRows);
+    worksheet['!cols'] = [
+      { wch: 34 },
+      { wch: 56 },
+      { wch: 20 },
+      { wch: 18 },
+      { wch: 38 },
+      { wch: 12 },
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Problem Statements');
+    XLSX.writeFile(workbook, 'trinity-hack-problem-statements-template.xlsx');
+  };
+
+  const openPsImportModal = () => {
+    setPsImportFilename(null);
+    setPsImportRows([]);
+    setPsImportError(null);
+    setPsImportModalOpen(true);
+  };
+
+  const handlePsExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setPsImportError(null);
+    setPsImportRows([]);
+    setPsImportFilename(file.name);
+
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith('.xls') && !lowerName.endsWith('.xlsx')) {
+      setPsImportError('Please select a valid Excel file (.xls or .xlsx).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setPsImportError('Excel file size must be 5 MB or smaller.');
+      return;
+    }
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) {
+        setPsImportError('The uploaded Excel file contains no worksheets.');
+        return;
+      }
+      const sheet = workbook.Sheets[firstSheetName];
+      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+      if (rawRows.length === 0) {
+        setPsImportError('The worksheet is empty. Add at least one problem statement row.');
+        return;
+      }
+      if (rawRows.length > 300) {
+        setPsImportError('Maximum 300 problem statements can be imported per Excel file.');
+        return;
+      }
+
+      const pickField = (row: Record<string, unknown>, keys: string[]): string => {
+        for (const key of Object.keys(row)) {
+          const normalized = key.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (keys.includes(normalized)) {
+            return String(row[key] ?? '').trim();
+          }
+        }
+        return '';
+      };
+
+      const parsed = rawRows.map((row, idx) => {
+        const title = pickField(row, ['title', 'pstitle', 'problemtitle']);
+        const rawDescription = pickField(row, ['description', 'desc', 'problemdescription', 'statement']);
+        const description = rawDescription || title;
+        const domain = pickField(row, ['domain', 'theme', 'track']);
+        const rawOrganization = pickField(row, [
+          'organization',
+          'organizedby',
+          'organisation',
+          'org',
+          'ministry',
+          'company',
+          'institute',
+          'department',
+          'dept',
+        ]);
+        const organization = rawOrganization || 'Trinity College of Engineering & Technology';
+        const rawCategory = pickField(row, ['category', 'type']);
+        const rawStatus = pickField(row, ['status', 'state']);
+        const eligibility = pickField(row, ['eligibility']);
+
+        const catLower = rawCategory.toLowerCase();
+        const category: ProblemStatementCategory =
+          catLower === 'hardware'
+            ? 'Hardware'
+            : catLower === 'interdisciplinary'
+            ? 'Interdisciplinary'
+            : 'Software';
+
+        const statusUpper = rawStatus.toUpperCase();
+        const status: 'DRAFT' | 'PUBLISHED' =
+          statusUpper === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT';
+
+        const errors: string[] = [];
+        if (title.length < 3 || title.length > 500) {
+          errors.push('Title must be 3–500 characters');
+        }
+        if (description.length < 3 || description.length > 15000) {
+          errors.push('Description must be 3–15000 characters');
+        }
+        if (domain.length < 2 || domain.length > 100) {
+          errors.push('Domain must be 2–100 characters');
+        }
+        if (organization.length < 2 || organization.length > 150) {
+          errors.push('Organization must be 2–150 characters');
+        }
+        if (
+          rawCategory &&
+          !['software', 'hardware', 'interdisciplinary'].includes(catLower)
+        ) {
+          errors.push('Category must be Software, Hardware, or Interdisciplinary');
+        }
+        if (rawStatus && !['DRAFT', 'PUBLISHED'].includes(statusUpper)) {
+          errors.push('Status must be DRAFT or PUBLISHED');
+        }
+
+        return {
+          rowNum: idx + 2,
+          data: {
+            psId: '',
+            title,
+            description,
+            domain,
+            category,
+            organization,
+            eligibility,
+            attachmentUrl: '',
+            attachmentName: '',
+            status,
+          },
+          errors,
+        };
+      });
+
+      setPsImportRows(parsed);
+    } catch {
+      setPsImportError('Unable to parse Excel file. Ensure it is a valid .xls or .xlsx workbook.');
+    }
+  };
+
+  const handleConfirmPsImport = async () => {
+    const validItems = psImportRows.filter((r) => r.errors.length === 0).map((r) => r.data);
+    if (validItems.length === 0) return;
+
+    setImportingPs(true);
+    setPsImportError(null);
+    setActionMsg(null);
+    setError(null);
+    try {
+      const result = await bulkImportProblemStatements(validItems);
+      setPsImportModalOpen(false);
+      setPsImportRows([]);
+      setPsImportFilename(null);
+      setActionMsg(`Imported ${result.importedCount} problem statement(s) from Excel.`);
+      await loadProblemStatements();
+      if (isDeveloper) {
+        const logs = await fetchAuditLogs();
+        setAuditLogs(logs);
+      }
+    } catch (err) {
+      setPsImportError(err instanceof Error ? err.message : 'Failed to import problem statements.');
+    } finally {
+      setImportingPs(false);
+    }
   };
 
   const tabTitles: Record<DashboardTab, { title: string; subtitle: string }> = {
@@ -1329,25 +1580,46 @@ export const DashboardPage: React.FC = () => {
                 Export CSV
               </button>
             )}
-            {activeTab === 'problems' && canManageTeams && (
-              <div className="flex items-center gap-2">
+            {activeTab === 'problems' && canViewProblems && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={selectedPsIds.length === 0}
-                  onClick={() => setConfirmBulkPublishOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  disabled={exportingPs}
+                  onClick={handleExportPsExcel}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  Publish Selected{selectedPsIds.length > 0 ? ` (${selectedPsIds.length})` : ''}
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#2A6F5B]" />
+                  {exportingPs ? 'Exporting...' : 'Export Excel'}
                 </button>
-                <button
-                  type="button"
-                  onClick={openCreatePsModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Problem Statement
-                </button>
+                {canManageTeams && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={openPsImportModal}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#E85D3F]" />
+                      Import Excel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedPsIds.length === 0}
+                      onClick={() => setConfirmBulkPublishOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      Publish Selected{selectedPsIds.length > 0 ? ` (${selectedPsIds.length})` : ''}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openCreatePsModal}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Problem Statement
+                    </button>
+                  </>
+                )}
               </div>
             )}
             {!currentUser && (
@@ -1881,19 +2153,23 @@ export const DashboardPage: React.FC = () => {
                           Showing <strong className="text-[#171412]">{psItems.length}</strong> of{' '}
                           <strong className="text-[#171412]">{psTotal}</strong> results
                         </span>
-                        <select
-                          value={psPageSize}
-                          onChange={(e) => {
-                            setPsPageSize(Number(e.target.value));
-                            setPsPage(1);
-                          }}
-                          aria-label="Rows per page"
-                          className="px-2 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#171412]"
-                        >
-                          <option value={10}>10 / page</option>
-                          <option value={20}>20 / page</option>
-                          <option value={50}>50 / page</option>
-                        </select>
+                        <div className="w-28">
+                          <CustomSelect
+                            compact
+                            openUpward
+                            ariaLabel="Rows per page"
+                            value={String(psPageSize)}
+                            onChange={(val) => {
+                              setPsPageSize(Number(val));
+                              setPsPage(1);
+                            }}
+                            options={[
+                              { value: '10', label: '10 / page' },
+                              { value: '20', label: '20 / page' },
+                              { value: '50', label: '50 / page' },
+                            ]}
+                          />
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <button
@@ -4073,6 +4349,182 @@ export const DashboardPage: React.FC = () => {
         </div>
       )}
 
+      {/* Bulk Import Problem Statements from Excel Modal */}
+      {psImportModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#171412]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !importingPs && setPsImportModalOpen(false)}
+        >
+          <div
+            className="bg-[#FFFDF9] text-[#171412] rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-[#DFD7C8] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="shrink-0 flex items-center justify-between gap-4 px-6 py-4 border-b border-[#EFE9DE] bg-[#FAF7F2]/60">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#EDF5F1] border border-[#C6DFD4] flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-5 h-5 text-[#2A6F5B]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#171412] leading-tight">
+                    Import Problem Statements (Excel)
+                  </h2>
+                  <p className="text-xs text-[#635B52] mt-0.5">
+                    Upload an .xls or .xlsx file (max 5 MB, up to 300 rows). Sequential PS IDs are auto-assigned.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={importingPs}
+                onClick={() => setPsImportModalOpen(false)}
+                className="p-2 rounded-xl text-[#8C8275] hover:text-[#171412] hover:bg-[#EFE9DE]/70 cursor-pointer disabled:opacity-40"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto no-scrollbar p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0]">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-semibold text-[#171412]">
+                    Expected columns: Title, Description, Domain, Category, Organization, Status
+                  </p>
+                  <p className="text-[11px] text-[#635B52]">
+                    Category: Software / Hardware / Interdisciplinary &bull; Status: DRAFT / PUBLISHED (defaults to DRAFT)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadPsSampleExcel}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#DFD7C8] text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#2A6F5B]" />
+                  Download Sample .xlsx
+                </button>
+              </div>
+
+              <label className="block border-2 border-dashed border-[#DFD7C8] hover:border-[#E85D3F] rounded-2xl p-6 text-center cursor-pointer bg-[#FAF7F2]/50 transition-colors">
+                <input
+                  type="file"
+                  accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  onChange={handlePsExcelFileChange}
+                  className="hidden"
+                />
+                <Upload className="w-7 h-7 text-[#E85D3F] mx-auto mb-2" />
+                <p className="text-sm font-semibold text-[#171412]">
+                  {psImportFilename ? `Selected: ${psImportFilename}` : 'Click to choose an Excel file (.xls or .xlsx)'}
+                </p>
+                <p className="text-xs text-[#635B52] mt-1">
+                  All rows are validated locally before importing.
+                </p>
+              </label>
+
+              {psImportError && (
+                <div className="rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] px-3.5 py-2.5 text-xs font-semibold text-[#B83B20]">
+                  {psImportError}
+                </div>
+              )}
+
+              {psImportRows.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-full bg-[#EDF5F1] text-[#2A6F5B] font-semibold">
+                        Valid: {psImportRows.filter((r) => r.errors.length === 0).length}
+                      </span>
+                      {psImportRows.some((r) => r.errors.length > 0) && (
+                        <span className="px-2.5 py-1 rounded-full bg-[#FCEEE9] text-[#B83B20] font-semibold">
+                          Invalid (skipped): {psImportRows.filter((r) => r.errors.length > 0).length}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[#635B52]">Total rows parsed: {psImportRows.length}</span>
+                  </div>
+
+                  <div className="border border-[#E4DDD0] rounded-2xl overflow-hidden">
+                    <div className="max-h-64 overflow-y-auto no-scrollbar">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#FAF7F2] border-b border-[#E4DDD0] font-mono-code text-[10px] uppercase text-[#635B52] sticky top-0">
+                          <tr>
+                            <th className="py-2.5 px-3">Row</th>
+                            <th className="py-2.5 px-3">Title</th>
+                            <th className="py-2.5 px-3">Domain</th>
+                            <th className="py-2.5 px-3">Category</th>
+                            <th className="py-2.5 px-3">Status</th>
+                            <th className="py-2.5 px-3">Validation</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EFE9DE]">
+                          {psImportRows.map((row) => (
+                            <tr
+                              key={row.rowNum}
+                              className={row.errors.length > 0 ? 'bg-[#FCEEE9]/40' : 'bg-[#FFFDF9]'}
+                            >
+                              <td className="py-2 px-3 font-mono-code text-[#635B52]">{row.rowNum}</td>
+                              <td className="py-2 px-3 font-medium text-[#171412] max-w-45 truncate">
+                                {row.data.title || '—'}
+                              </td>
+                              <td className="py-2 px-3 text-[#635B52]">{row.data.domain || '—'}</td>
+                              <td className="py-2 px-3 text-[#635B52]">{row.data.category}</td>
+                              <td className="py-2 px-3 text-[#635B52]">{row.data.status}</td>
+                              <td className="py-2 px-3">
+                                {row.errors.length === 0 ? (
+                                  <span className="inline-flex items-center gap-1 text-[#2A6F5B] font-semibold">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Ready
+                                  </span>
+                                ) : (
+                                  <span className="text-[#B83B20] font-medium">
+                                    {row.errors.join('; ')}
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0 flex items-center justify-end gap-2.5 px-6 py-4 border-t border-[#EFE9DE] bg-[#FAF7F2]/60">
+              <button
+                type="button"
+                disabled={importingPs}
+                onClick={() => setPsImportModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-[#DFD7C8] bg-[#FFFDF9] text-xs font-semibold text-[#171412] hover:bg-[#F4EFE6] cursor-pointer disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  importingPs || psImportRows.filter((r) => r.errors.length === 0).length === 0
+                }
+                onClick={handleConfirmPsImport}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {importingPs ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Importing...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5" />
+                    Import {psImportRows.filter((r) => r.errors.length === 0).length} Statement(s)
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Create / Edit Problem Statement Modal */}
       {psModalOpen && (
         <div
@@ -4185,13 +4637,13 @@ export const DashboardPage: React.FC = () => {
                     Description *
                   </label>
                   <span className="font-mono-code text-[10px] text-[#8C8275]">
-                    {psForm.description.trim().length} / 5000 (min 10)
+                    {psForm.description.trim().length} / 15000 (min 3)
                   </span>
                 </div>
                 <textarea
                   required
-                  minLength={10}
-                  maxLength={5000}
+                  minLength={3}
+                  maxLength={15000}
                   rows={4}
                   value={psForm.description}
                   onChange={(e) => setPsForm((s) => ({ ...s, description: e.target.value }))}

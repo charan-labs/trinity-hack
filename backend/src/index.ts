@@ -1,6 +1,7 @@
 import http, { IncomingMessage, ServerResponse } from 'node:http';
 import {
   allocateNextProblemStatementId,
+  allocateProblemStatementIdBatch,
   allocateNextTeamId,
   dbExecute,
   ensureSchema,
@@ -77,11 +78,11 @@ function validateProblemStatementInput(
   const attachmentName = String(body.attachmentName ?? '').trim();
   const rawStatus = String(body.status ?? 'DRAFT').trim().toUpperCase();
 
-  if (title.length < 3 || title.length > 200) {
-    return { error: 'Problem Statement Title must be between 3 and 200 characters.' };
+  if (title.length < 3 || title.length > 500) {
+    return { error: 'Problem Statement Title must be between 3 and 500 characters.' };
   }
-  if (description.length < 10 || description.length > 5000) {
-    return { error: 'Description must be between 10 and 5000 characters.' };
+  if (description.length < 3 || description.length > 15000) {
+    return { error: 'Description must be between 3 and 15000 characters.' };
   }
   if (domain.length < 2 || domain.length > 100) {
     return { error: 'Domain / Theme must be between 2 and 100 characters.' };
@@ -1156,7 +1157,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const sortOrderParam = url.searchParams.get('sortOrder') === 'asc' ? 'ASC' : 'DESC';
       const sortCol = PS_SORT_COLUMNS[sortByParam] || 'updated_at';
       const page = Math.max(1, Number(url.searchParams.get('page') || 1) || 1);
-      const pageSize = Math.min(50, Math.max(1, Number(url.searchParams.get('pageSize') || 10) || 10));
+      const pageSize = Math.min(500, Math.max(1, Number(url.searchParams.get('pageSize') || 10) || 10));
       const offset = (page - 1) * pageSize;
 
       const conditions: string[] = [];
@@ -1253,6 +1254,141 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
       const nextId = await peekNextProblemStatementId();
       sendJson(res, 200, { nextId });
+      return;
+    }
+
+    // Admin/Co-ordinator: Bulk import problem statements (validated rows from Excel)
+    if (req.method === 'POST' && pathname === '/api/admin/problem-statements/bulk-import') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const rawItems = Array.isArray(body.items) ? body.items : null;
+      if (!rawItems || rawItems.length === 0) {
+        sendJson(res, 400, { error: 'Please provide at least one problem statement row to import.' });
+        return;
+      }
+      if (rawItems.length > 300) {
+        sendJson(res, 400, { error: 'Maximum 300 problem statements can be imported in a single batch.' });
+        return;
+      }
+
+      const validatedPayloads: ProblemStatementPayload[] = [];
+      const rowErrors: string[] = [];
+      rawItems.forEach((raw, idx) => {
+        const rowObj = raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {};
+        if (!String(rowObj.organization ?? '').trim()) {
+          rowObj.organization = 'Trinity College of Engineering & Technology';
+        }
+        if (!String(rowObj.description ?? '').trim() && String(rowObj.title ?? '').trim()) {
+          rowObj.description = String(rowObj.title).trim();
+        }
+        const check = validateProblemStatementInput(rowObj);
+        if (check.error || !check.data) {
+          rowErrors.push(`Row ${idx + 1}: ${check.error || 'Invalid data.'}`);
+        } else {
+          validatedPayloads.push(check.data);
+        }
+      });
+
+      if (rowErrors.length > 0) {
+        sendJson(res, 400, {
+          error: `Validation failed for ${rowErrors.length} row(s): ${rowErrors.slice(0, 5).join(' | ')}`,
+          rowErrors,
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const createdPsIds = await allocateProblemStatementIdBatch(validatedPayloads.length);
+
+      const canonicalRes = await dbExecute([
+        `SELECT DISTINCT domain FROM problem_statements WHERE domain != ''`,
+        `SELECT DISTINCT organization FROM problem_statements WHERE organization != ''`,
+      ]);
+      const domainMap = new Map<string, string>();
+      for (const row of mapRows(canonicalRes[0])) {
+        const val = String(row.domain ?? '').trim();
+        if (val) domainMap.set(val.toLowerCase(), val);
+      }
+      const orgMap = new Map<string, string>();
+      for (const row of mapRows(canonicalRes[1])) {
+        const val = String(row.organization ?? '').trim();
+        if (val) orgMap.set(val.toLowerCase(), val);
+      }
+
+      const insertStatements = validatedPayloads.map((payload, idx) => {
+        const psId = createdPsIds[idx];
+        const cleanedDomain = payload.domain.replace(/\s+/g, ' ').trim();
+        const canonicalDomain = domainMap.get(cleanedDomain.toLowerCase()) ?? cleanedDomain;
+        if (cleanedDomain && !domainMap.has(cleanedDomain.toLowerCase())) {
+          domainMap.set(cleanedDomain.toLowerCase(), canonicalDomain);
+        }
+
+        const cleanedOrg = payload.organization.replace(/\s+/g, ' ').trim();
+        const canonicalOrg = orgMap.get(cleanedOrg.toLowerCase()) ?? cleanedOrg;
+        if (cleanedOrg && !orgMap.has(cleanedOrg.toLowerCase())) {
+          orgMap.set(cleanedOrg.toLowerCase(), canonicalOrg);
+        }
+
+        const isPublished = payload.status === 'PUBLISHED';
+        return {
+          sql: `INSERT INTO problem_statements (
+                  ps_id, title, description, domain, organization, category, eligibility,
+                  attachment_url, attachment_name, release_year, status,
+                  created_by, published_by, published_by_email, published_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 2026, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            { type: 'text' as const, value: psId },
+            { type: 'text' as const, value: payload.title },
+            { type: 'text' as const, value: payload.description },
+            { type: 'text' as const, value: canonicalDomain },
+            { type: 'text' as const, value: canonicalOrg },
+            { type: 'text' as const, value: payload.category },
+            { type: 'text' as const, value: payload.eligibility },
+            { type: 'text' as const, value: payload.attachmentUrl },
+            { type: 'text' as const, value: payload.attachmentName },
+            { type: 'text' as const, value: payload.status },
+            { type: 'integer' as const, value: String(actor.id) },
+            isPublished
+              ? { type: 'integer' as const, value: String(actor.id) }
+              : { type: 'null' as const },
+            { type: 'text' as const, value: isPublished ? actor.email : '' },
+            { type: 'text' as const, value: isPublished ? now : '' },
+            { type: 'text' as const, value: now },
+            { type: 'text' as const, value: now },
+          ],
+        };
+      });
+
+      const BATCH_SIZE = 50;
+      for (let i = 0; i < insertStatements.length; i += BATCH_SIZE) {
+        await dbExecute(insertStatements.slice(i, i + BATCH_SIZE));
+      }
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'BULK_IMPORT_PROBLEM_STATEMENTS',
+        target: `${createdPsIds.length} statements`,
+        details: `Bulk imported ${createdPsIds.length} problem statements (${createdPsIds[0]} to ${
+          createdPsIds[createdPsIds.length - 1]
+        }).`,
+      });
+
+      sendJson(res, 201, {
+        ok: true,
+        importedCount: createdPsIds.length,
+        psIds: createdPsIds,
+      });
       return;
     }
 

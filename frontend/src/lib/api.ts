@@ -367,6 +367,18 @@ export async function bulkPublishProblemStatements(
   );
 }
 
+export async function bulkImportProblemStatements(
+  items: ProblemStatementInput[]
+): Promise<{ ok: boolean; importedCount: number; psIds: string[] }> {
+  return apiFetch<{ ok: boolean; importedCount: number; psIds: string[] }>(
+    '/api/admin/problem-statements/bulk-import',
+    {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }
+  );
+}
+
 export async function deleteProblemStatement(id: number): Promise<void> {
   await apiFetch<{ ok: boolean }>(`/api/admin/problem-statements/${id}`, {
     method: 'DELETE',

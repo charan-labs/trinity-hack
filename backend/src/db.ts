@@ -362,19 +362,29 @@ export async function peekNextProblemStatementId(): Promise<string> {
 }
 
 export async function allocateNextProblemStatementId(): Promise<string> {
+  const ids = await allocateProblemStatementIdBatch(1);
+  return ids[0];
+}
+
+export async function allocateProblemStatementIdBatch(count: number): Promise<string[]> {
+  if (count <= 0) return [];
   const prefix = getPsIdPrefix();
   const res = await dbExecute([
     {
       sql: `UPDATE problem_statement_sequences
-            SET last_seq = last_seq + 1
+            SET last_seq = last_seq + ?
             WHERE name = ?
             RETURNING last_seq`,
-      args: [{ type: 'text', value: prefix }],
+      args: [
+        { type: 'integer', value: String(count) },
+        { type: 'text', value: prefix },
+      ],
     },
   ]);
   const rows = mapRows(res[0]);
-  const seq = Number(rows[0]?.last_seq ?? 1);
-  return formatProblemStatementId(seq);
+  const endSeq = Number(rows[0]?.last_seq ?? count);
+  const startSeq = endSeq - count + 1;
+  return Array.from({ length: count }, (_, idx) => formatProblemStatementId(startSeq + idx));
 }
 
 export async function allocateNextTeamId(): Promise<string> {

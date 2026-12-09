@@ -14,6 +14,7 @@ interface CustomSelectProps {
   options: CustomSelectOption[];
   ariaLabel?: string;
   compact?: boolean;
+  openUpward?: boolean;
 }
 
 export const CustomSelect: React.FC<CustomSelectProps> = ({
@@ -24,6 +25,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   options,
   ariaLabel,
   compact = false,
+  openUpward = false,
 }) => {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -101,7 +103,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       {open && (
         <div
           role="listbox"
-          className="absolute z-50 left-0 right-0 mt-1 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-lg py-1 overflow-hidden"
+          className={`absolute z-50 left-0 right-0 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-lg py-1 overflow-hidden ${
+            openUpward ? 'bottom-full mb-1' : 'mt-1'
+          }`}
         >
           {options.map((opt, idx) => {
             const isSelected = opt.value === value;
