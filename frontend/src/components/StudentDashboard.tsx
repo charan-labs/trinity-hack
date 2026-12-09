@@ -143,13 +143,17 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   const filteredPublishedProblems = useMemo(() => {
     const q = psSearchQuery.trim().toLowerCase();
-    if (!q) return publishedProblems;
-    return publishedProblems.filter(
-      (ps) =>
-        ps.psId.toLowerCase().includes(q) ||
-        ps.title.toLowerCase().includes(q) ||
-        ps.domain.toLowerCase().includes(q) ||
-        ps.category.toLowerCase().includes(q)
+    const list = !q
+      ? [...publishedProblems]
+      : publishedProblems.filter(
+          (ps) =>
+            ps.psId.toLowerCase().includes(q) ||
+            ps.title.toLowerCase().includes(q) ||
+            ps.domain.toLowerCase().includes(q) ||
+            ps.category.toLowerCase().includes(q)
+        );
+    return list.sort((a, b) =>
+      a.psId.localeCompare(b.psId, undefined, { numeric: true })
     );
   }, [publishedProblems, psSearchQuery]);
 
