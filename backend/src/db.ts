@@ -251,6 +251,11 @@ export async function ensureSchema(): Promise<void> {
         { type: 'text', value: getPsIdPrefix() },
       ],
     },
+    {
+      sql: `UPDATE problem_statements
+            SET organization = 'Trinity College of Engineering and Technology (Autonomous), Peddapalli.'
+            WHERE organization = 'Trinity College of Engineering & Technology'`,
+    },
   ]);
 
   const teamAlterColumns = [

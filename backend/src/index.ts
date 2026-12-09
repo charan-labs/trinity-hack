@@ -1086,9 +1086,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const search = (url.searchParams.get('search') || '').trim().toLowerCase();
       const domain = (url.searchParams.get('domain') || '').trim();
       const category = (url.searchParams.get('category') || '').trim();
-      const sortByParam = url.searchParams.get('sortBy') || 'createdAt';
-      const sortOrderParam = url.searchParams.get('sortOrder') === 'asc' ? 'ASC' : 'DESC';
-      const sortCol = PS_SORT_COLUMNS[sortByParam] || 'created_at';
+      const sortByParam = url.searchParams.get('sortBy') || 'psId';
+      const sortOrderParam = url.searchParams.get('sortOrder') === 'desc' ? 'DESC' : 'ASC';
+      const sortCol = PS_SORT_COLUMNS[sortByParam] || 'ps_id';
 
       const conditions: string[] = [`status = 'PUBLISHED'`];
       const args: Array<{ type: 'text' | 'integer'; value: string }> = [];
@@ -1285,7 +1285,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       rawItems.forEach((raw, idx) => {
         const rowObj = raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {};
         if (!String(rowObj.organization ?? '').trim()) {
-          rowObj.organization = 'Trinity College of Engineering & Technology';
+          rowObj.organization = 'Trinity College of Engineering and Technology (Autonomous), Peddapalli.';
         }
         if (!String(rowObj.description ?? '').trim() && String(rowObj.title ?? '').trim()) {
           rowObj.description = String(rowObj.title).trim();

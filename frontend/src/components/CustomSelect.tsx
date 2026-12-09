@@ -103,7 +103,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       {open && (
         <div
           role="listbox"
-          className={`absolute z-50 left-0 right-0 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-lg py-1 overflow-hidden ${
+          className={`absolute z-50 left-0 right-0 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-lg py-1 max-h-64 overflow-y-auto no-scrollbar ${
             openUpward ? 'bottom-full mb-1' : 'mt-1'
           }`}
         >

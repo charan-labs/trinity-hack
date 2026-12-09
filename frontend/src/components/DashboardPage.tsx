@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Archive,
@@ -142,6 +142,7 @@ const EMPTY_PS_FORM: ProblemStatementInput = {
 };
 
 export const DashboardPage: React.FC = () => {
+  const workspaceContentRef = useRef<HTMLDivElement>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>('teams');
 
@@ -826,7 +827,7 @@ export const DashboardPage: React.FC = () => {
           'Build an IoT and AI-driven dashboard to monitor classroom power usage and automate HVAC/lighting schedules.',
         Domain: 'Smart Automation',
         Category: 'Interdisciplinary',
-        Organization: 'Trinity College of Engineering & Technology',
+        Organization: 'Trinity College of Engineering and Technology (Autonomous), Peddapalli.',
         Status: 'DRAFT',
       },
     ];
@@ -915,7 +916,9 @@ export const DashboardPage: React.FC = () => {
           'department',
           'dept',
         ]);
-        const organization = rawOrganization || 'Trinity College of Engineering & Technology';
+        const organization =
+          rawOrganization ||
+          'Trinity College of Engineering and Technology (Autonomous), Peddapalli.';
         const rawCategory = pickField(row, ['category', 'type']);
         const rawStatus = pickField(row, ['status', 'state']);
         const eligibility = pickField(row, ['eligibility']);
@@ -1538,7 +1541,7 @@ export const DashboardPage: React.FC = () => {
       {/* Main Workspace Canvas */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Top Workspace Action Bar (aligned with sidebar brand header) */}
-        <div className="bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0] px-5 sm:px-8 py-4 lg:h-19 flex flex-wrap items-center justify-between gap-4 shrink-0">
+        <div className="bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0] px-5 sm:px-8 py-3.5 lg:min-h-19 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-display text-xl sm:text-2xl font-bold text-[#171412] tracking-tight leading-none">
@@ -1586,7 +1589,7 @@ export const DashboardPage: React.FC = () => {
                   type="button"
                   disabled={exportingPs}
                   onClick={handleExportPsExcel}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-[#2A6F5B]" />
                   {exportingPs ? 'Exporting...' : 'Export Excel'}
@@ -1596,7 +1599,7 @@ export const DashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={openPsImportModal}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F4EFE6] text-[#171412] border border-[#E4DDD0] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
                     >
                       <Upload className="w-3.5 h-3.5 text-[#E85D3F]" />
                       Import Excel
@@ -1605,7 +1608,7 @@ export const DashboardPage: React.FC = () => {
                       type="button"
                       disabled={selectedPsIds.length === 0}
                       onClick={() => setConfirmBulkPublishOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                       <Send className="w-3.5 h-3.5" />
                       Publish Selected{selectedPsIds.length > 0 ? ` (${selectedPsIds.length})` : ''}
@@ -1613,7 +1616,7 @@ export const DashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={openCreatePsModal}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add Problem Statement
@@ -1635,7 +1638,8 @@ export const DashboardPage: React.FC = () => {
 
         {/* Workspace Content */}
         <div
-          className={`p-5 sm:p-8 space-y-6 flex-1 min-h-0 ${
+          ref={workspaceContentRef}
+          className={`p-5 sm:p-8 space-y-6 flex-1 min-w-0 min-h-0 ${
             activeTab === 'audit' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto no-scrollbar'
           }`}
         >
@@ -1875,8 +1879,8 @@ export const DashboardPage: React.FC = () => {
               </div>
 
               {/* Search, Filter & Sort Toolbar */}
-              <div className="paper-card rounded-2xl p-3.5 flex flex-col xl:flex-row gap-3 items-stretch xl:items-center">
-                <div className="relative flex-1">
+              <div className="paper-card rounded-2xl p-3.5 flex flex-wrap gap-3 items-center">
+                <div className="relative flex-1 min-w-52">
                   <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -1917,7 +1921,7 @@ export const DashboardPage: React.FC = () => {
                     ))}
                   </div>
 
-                  <div className="w-40">
+                  <div className="w-36">
                     <CustomSelect
                       compact
                       ariaLabel="Filter by category"
@@ -1935,7 +1939,7 @@ export const DashboardPage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="w-44">
+                  <div className="w-40">
                     <CustomSelect
                       compact
                       ariaLabel="Filter by domain"
@@ -1951,7 +1955,7 @@ export const DashboardPage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="w-48">
+                  <div className="w-44">
                     <CustomSelect
                       compact
                       ariaLabel="Sort problem statements"
@@ -1967,6 +1971,24 @@ export const DashboardPage: React.FC = () => {
                         { value: 'title:asc', label: 'Title (A-Z)' },
                         { value: 'domain:asc', label: 'Domain (A-Z)' },
                         { value: 'status:desc', label: 'Status (Published first)' },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="w-32">
+                    <CustomSelect
+                      compact
+                      ariaLabel="Rows per page"
+                      value={String(psPageSize)}
+                      onChange={(val) => {
+                        setPsPageSize(Number(val));
+                        setPsPage(1);
+                      }}
+                      options={[
+                        { value: '10', label: '10 / page' },
+                        { value: '20', label: '20 / page' },
+                        { value: '50', label: '50 / page' },
+                        { value: '100', label: '100 / page' },
                       ]}
                     />
                   </div>
@@ -1999,7 +2021,7 @@ export const DashboardPage: React.FC = () => {
                 ) : (
                   <>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse min-w-250">
+                      <table className="w-full text-left border-collapse min-w-210">
                         <thead>
                           <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
                             {canManageTeams && (
@@ -2148,34 +2170,18 @@ export const DashboardPage: React.FC = () => {
 
                     {/* Pagination Bar */}
                     <div className="px-4 py-3 border-t border-[#E4DDD0] bg-[#FAF7F2]/70 flex flex-wrap items-center justify-between gap-3 text-xs text-[#635B52]">
-                      <div className="flex items-center gap-3">
-                        <span>
-                          Showing <strong className="text-[#171412]">{psItems.length}</strong> of{' '}
-                          <strong className="text-[#171412]">{psTotal}</strong> results
-                        </span>
-                        <div className="w-28">
-                          <CustomSelect
-                            compact
-                            openUpward
-                            ariaLabel="Rows per page"
-                            value={String(psPageSize)}
-                            onChange={(val) => {
-                              setPsPageSize(Number(val));
-                              setPsPage(1);
-                            }}
-                            options={[
-                              { value: '10', label: '10 / page' },
-                              { value: '20', label: '20 / page' },
-                              { value: '50', label: '50 / page' },
-                            ]}
-                          />
-                        </div>
-                      </div>
+                      <span>
+                        Showing <strong className="text-[#171412]">{psItems.length}</strong> of{' '}
+                        <strong className="text-[#171412]">{psTotal}</strong> results
+                      </span>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           disabled={psPage <= 1}
-                          onClick={() => setPsPage((p) => Math.max(1, p - 1))}
+                          onClick={() => {
+                            setPsPage((p) => Math.max(1, p - 1));
+                            workspaceContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#171412] disabled:opacity-40 cursor-pointer"
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
@@ -2187,7 +2193,10 @@ export const DashboardPage: React.FC = () => {
                         <button
                           type="button"
                           disabled={psPage >= psTotalPages}
-                          onClick={() => setPsPage((p) => Math.min(psTotalPages, p + 1))}
+                          onClick={() => {
+                            setPsPage((p) => Math.min(psTotalPages, p + 1));
+                            workspaceContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-xs font-semibold text-[#171412] disabled:opacity-40 cursor-pointer"
                         >
                           Next
