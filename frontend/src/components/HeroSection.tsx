@@ -6,7 +6,6 @@ import {
   Clock,
   Cpu,
   ShieldCheck,
-  Sparkles,
   Sprout,
   Users,
   Zap,
@@ -109,18 +108,17 @@ export const HeroSection: React.FC = () => {
   return (
     <div id="home" className="bg-[#F9F6F0] text-[#171412]">
       {/* BAND 1: Hero Section */}
-      <section className="relative overflow-hidden pt-8 pb-14 lg:pt-10 lg:pb-16 border-b border-[#E4DDD0]">
+      <section className="relative overflow-hidden pt-6 pb-10 sm:pt-8 sm:pb-14 lg:pt-10 lg:pb-16 border-b border-[#E4DDD0]">
         <div className="absolute inset-0 bg-paper-dots opacity-55 pointer-events-none" />
         <div className="absolute -top-24 -left-24 w-120 h-120 rounded-full bg-[#F9DDD5]/45 blur-3xl pointer-events-none" />
         <div className="absolute top-12 -right-24 w-115 h-115 rounded-full bg-[#F0DEC0]/45 blur-3xl pointer-events-none" />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-          <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-14">
+          <div className="grid lg:grid-cols-12 gap-7 lg:gap-12 items-center">
             {/* Left: Editorial Hero Copy */}
-            <div className="lg:col-span-6 min-w-0 space-y-5 sm:space-y-6">
-              <div className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52] text-[11px] sm:text-xs font-medium shadow-2xs max-w-full">
-                <Sparkles className="w-3.5 h-3.5 text-[#E85D3F] shrink-0" />
-                <span className="truncate">{INSTITUTION_INFO.name} (Autonomous), Peddapalli</span>
+            <div className="lg:col-span-6 min-w-0 space-y-4 sm:space-y-6">
+              <div className="inline-flex items-start sm:items-center gap-2 sm:px-3.5 sm:py-1.5 sm:rounded-full sm:bg-[#FFFDF9] sm:border sm:border-[#E4DDD0] text-[#635B52] text-[11px] sm:text-xs font-medium sm:shadow-2xs max-w-full">
+                <span className="leading-snug">{INSTITUTION_INFO.name} (Autonomous), Peddapalli</span>
               </div>
 
               <h1 className="font-display text-[2rem] sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.08] sm:leading-[1.06] text-[#171412]">
@@ -145,57 +143,59 @@ export const HeroSection: React.FC = () => {
                 for real prototypes.
               </h1>
 
-              <p className="text-sm sm:text-lg text-[#635B52] leading-relaxed max-w-xl">
+              <p className="text-[14px] sm:text-lg text-[#635B52] leading-relaxed max-w-xl">
                 An inter-college engineering challenge taking 100&ndash;150 teams from a 4-week
                 incubation sprint to a{' '}
                 <strong className="text-[#171412] font-semibold">24-hour offline Grand Finale</strong>{' '}
                 for the Top 20 teams at Peddapalli.
               </p>
 
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-1">
-                <a
-                  href="#problems"
-                  className="group inline-flex items-center justify-center gap-2.5 px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] font-semibold text-sm shadow-md shadow-[#E85D3F]/20 transition-all"
-                >
-                  Explore Problem Statements
-                  <CustomCurvedArrow className="w-5 h-4" />
-                </a>
-                <a
-                  href="#guidelines-institutes"
-                  className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F2EDE4] border border-[#DFD7C8] text-[#171412] font-semibold text-sm transition-all shadow-2xs"
-                >
-                  Read Guidelines
-                </a>
-              </div>
+              <div className="space-y-3 sm:space-y-4 pt-1">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+                  <a
+                    href="#problems"
+                    className="group inline-flex items-center justify-center gap-2.5 px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] font-semibold text-sm shadow-md shadow-[#E85D3F]/20 transition-all"
+                  >
+                    Explore Problem Statements
+                    <CustomCurvedArrow className="w-5 h-4" />
+                  </a>
+                  <a
+                    href="#guidelines-institutes"
+                    className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl bg-[#FFFDF9] hover:bg-[#F2EDE4] border border-[#DFD7C8] text-[#171412] font-semibold text-sm transition-all shadow-2xs"
+                  >
+                    Read Guidelines
+                  </a>
+                </div>
 
-              <div className="flex sm:inline-flex flex-wrap items-center justify-between sm:justify-start gap-2.5 sm:gap-3.5 px-3.5 sm:px-4 py-2.5 rounded-2xl bg-[#FFFDF9]/90 border border-[#E4DDD0] shadow-2xs w-full sm:w-auto">
-                <span className="inline-flex items-center gap-2 text-xs font-medium text-[#635B52]">
-                  <span className="w-2 h-2 rounded-full bg-[#2A6F5B] shrink-0" />
-                  <span>
-                    <strong className="font-semibold text-[#171412]">New Team Leader?</strong>{' '}
-                    <span className="hidden xs:inline">Create your squad</span>
+                <div className="flex sm:inline-flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3.5 px-3.5 sm:px-4 py-2.5 rounded-2xl bg-[#FFFDF9]/95 border border-[#E4DDD0] shadow-2xs w-full sm:w-auto">
+                  <span className="inline-flex items-center gap-2 text-xs font-medium text-[#635B52]">
+                    <span className="w-2 h-2 rounded-full bg-[#2A6F5B] shrink-0" />
+                    <span>
+                      <strong className="font-semibold text-[#171412]">New Team Leader?</strong>{' '}
+                      <span className="hidden sm:inline">Create your squad</span>
+                    </span>
                   </span>
-                </span>
-                <a
-                  href="#register"
-                  className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E9F3EF] hover:bg-[#2A6F5B] text-[#215747] hover:text-[#FFFDF9] border border-[#CBE2D8] hover:border-[#2A6F5B] text-xs font-bold transition-all shrink-0"
-                >
-                  Register Your Team
-                  <CustomArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                </a>
+                  <a
+                    href="#register"
+                    className="group inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E9F3EF] hover:bg-[#2A6F5B] text-[#215747] hover:text-[#FFFDF9] border border-[#CBE2D8] hover:border-[#2A6F5B] text-xs font-bold transition-all shrink-0 whitespace-nowrap"
+                  >
+                    Register Your Team
+                    <CustomArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </a>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-medium text-[#635B52]">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/85 border border-[#E4DDD0]">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B]" />
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 sm:gap-2 pt-2 sm:pt-1 border-t border-[#E4DDD0]/70 sm:border-t-0 text-[11px] font-medium text-[#635B52]">
+                <span className="inline-flex items-center gap-1.5 sm:px-3 sm:py-1 sm:rounded-full sm:bg-[#FFFDF9]/85 sm:border sm:border-[#E4DDD0]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B] shrink-0" />
                   3&ndash;6 Member Teams
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/85 border border-[#E4DDD0]">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B]" />
+                <span className="inline-flex items-center gap-1.5 sm:px-3 sm:py-1 sm:rounded-full sm:bg-[#FFFDF9]/85 sm:border sm:border-[#E4DDD0]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B] shrink-0" />
                   100-Mark Jury Rubric
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9]/85 border border-[#E4DDD0]">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B]" />
+                <span className="inline-flex items-center gap-1.5 sm:px-3 sm:py-1 sm:rounded-full sm:bg-[#FFFDF9]/85 sm:border sm:border-[#E4DDD0]">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#2A6F5B] shrink-0" />
                   NAAC B++ &bull; Code: TCEK
                 </span>
               </div>
@@ -226,24 +226,35 @@ export const HeroSection: React.FC = () => {
                       <a
                         key={item.id}
                         href={style.href}
-                        className="group rounded-xl bg-[#FAF7F2] hover:bg-[#FFFDF9] border border-[#EFE9DE] px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3 hover:border-[#CFC5B4] hover:shadow-2xs transition-all"
+                        className="group rounded-xl bg-[#FAF7F2] hover:bg-[#FFFDF9] border border-[#EFE9DE] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 hover:border-[#CFC5B4] hover:shadow-2xs transition-all"
                       >
-                        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                          <span className="font-mono-code text-[10px] sm:text-[11px] font-medium text-[#8C8275] shrink-0 w-16 sm:w-20">
-                            {item.date}
-                          </span>
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${style.dot}`} />
-                          <span className="text-xs sm:text-sm font-semibold text-[#171412] group-hover:text-[#E85D3F] transition-colors truncate">
-                            {item.title}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0 sm:flex-1">
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`w-2 h-2 rounded-full shrink-0 sm:hidden ${style.dot}`} />
+                            <span className="font-mono-code text-[10px] sm:text-[11px] font-medium text-[#8C8275] sm:w-20">
+                              {item.date}
+                            </span>
+                          </div>
                           <span
-                            className={`inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded-md font-mono-code text-[10px] font-semibold border ${style.pill}`}
+                            className={`sm:hidden inline-flex items-center px-2 py-0.5 rounded-md font-mono-code text-[10px] font-semibold border ${style.pill}`}
                           >
                             {item.tag}
                           </span>
-                          <CustomDiagonalArrow className="w-3.5 h-3.5 text-[#8C8275] group-hover:text-[#E85D3F] hidden sm:block" />
+                          <span className={`hidden sm:inline-block w-2 h-2 rounded-full shrink-0 ${style.dot}`} />
+                          <span className="hidden sm:inline text-sm font-semibold text-[#171412] group-hover:text-[#E85D3F] transition-colors truncate">
+                            {item.title}
+                          </span>
+                        </div>
+                        <span className="sm:hidden text-xs font-semibold text-[#171412] group-hover:text-[#E85D3F] transition-colors leading-snug">
+                          {item.title}
+                        </span>
+                        <div className="hidden sm:flex items-center gap-2 shrink-0">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-md font-mono-code text-[10px] font-semibold border ${style.pill}`}
+                          >
+                            {item.tag}
+                          </span>
+                          <CustomDiagonalArrow className="w-3.5 h-3.5 text-[#8C8275] group-hover:text-[#E85D3F]" />
                         </div>
                       </a>
                     );
