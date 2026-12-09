@@ -959,7 +959,7 @@ export const DashboardPage: React.FC = () => {
         }
 
         return {
-          rowNum: idx + 2,
+          rowNum: idx + 1,
           data: {
             psId: '',
             title,
