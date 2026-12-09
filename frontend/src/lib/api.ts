@@ -34,6 +34,7 @@ export interface RegisteredTeam {
   departmentCode?: string;
   roleDesignation?: string;
   organizationName?: string;
+  participationMode?: 'Offline' | 'Online';
   createdAt: string;
 }
 
@@ -98,6 +99,7 @@ export async function registerTeam(input: {
   departmentCode?: string;
   roleDesignation?: string;
   organizationName?: string;
+  participationMode?: 'Offline' | 'Online';
 }): Promise<{ teamId: string }> {
   return apiFetch<{ teamId: string }>('/api/teams', {
     method: 'POST',

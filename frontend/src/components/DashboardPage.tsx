@@ -146,6 +146,7 @@ export const DashboardPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [genderFilter, setGenderFilter] = useState<'All' | 'Male' | 'Female' | 'Other'>('All');
+  const [modeFilter, setModeFilter] = useState<'All' | 'Offline' | 'Online'>('All');
 
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -381,6 +382,8 @@ export const DashboardPage: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     return teams.filter((t) => {
       const matchesGender = genderFilter === 'All' || t.gender === genderFilter;
+      const mode = t.participationMode === 'Online' ? 'Online' : 'Offline';
+      const matchesMode = modeFilter === 'All' || mode === modeFilter;
       const matchesQuery =
         !q ||
         t.teamId.toLowerCase().includes(q) ||
@@ -388,15 +391,17 @@ export const DashboardPage: React.FC = () => {
         t.fullName.toLowerCase().includes(q) ||
         t.gmail.toLowerCase().includes(q) ||
         t.mobileNumber.includes(q);
-      return matchesGender && matchesQuery;
+      return matchesGender && matchesMode && matchesQuery;
     });
-  }, [teams, searchQuery, genderFilter]);
+  }, [teams, searchQuery, genderFilter, modeFilter]);
 
   const stats = useMemo(() => {
     const male = teams.filter((t) => t.gender === 'Male').length;
     const female = teams.filter((t) => t.gender === 'Female').length;
     const other = teams.filter((t) => t.gender === 'Other').length;
-    return { total: teams.length, male, female, other };
+    const offline = teams.filter((t) => (t.participationMode || 'Offline') === 'Offline').length;
+    const online = teams.filter((t) => t.participationMode === 'Online').length;
+    return { total: teams.length, male, female, other, offline, online };
   }, [teams]);
 
   const isDeveloper = currentUser?.role === 'DEVELOPER';
@@ -725,6 +730,7 @@ export const DashboardPage: React.FC = () => {
       'Gmail',
       'Gender',
       'Mobile Number',
+      'Mode',
       'Registered At',
     ];
     const rows = filteredTeams.map((t, i) => [
@@ -735,6 +741,7 @@ export const DashboardPage: React.FC = () => {
       t.gmail,
       t.gender,
       t.mobileNumber,
+      t.participationMode || 'Offline',
       t.createdAt,
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -1374,17 +1381,19 @@ export const DashboardPage: React.FC = () => {
           {/* TAB 1: REGISTERED TEAMS */}
           {activeTab === 'teams' && (
             <>
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
                 {[
                   { label: 'Total Teams', value: stats.total, accent: 'bg-[#171412]', text: 'text-[#171412]' },
-                  { label: 'Male Leaders', value: stats.male, accent: 'bg-[#2B59C3]', text: 'text-[#2B59C3]' },
+                  { label: 'Offline Mode', value: stats.offline, accent: 'bg-[#2A6F5B]', text: 'text-[#2A6F5B]' },
+                  { label: 'Online Mode', value: stats.online, accent: 'bg-[#2B59C3]', text: 'text-[#2B59C3]' },
+                  { label: 'Male Leaders', value: stats.male, accent: 'bg-[#171412]', text: 'text-[#171412]' },
                   { label: 'Female Leaders', value: stats.female, accent: 'bg-[#E85D3F]', text: 'text-[#E85D3F]' },
-                  { label: 'Other', value: stats.other, accent: 'bg-[#2A6F5B]', text: 'text-[#2A6F5B]' },
+                  { label: 'Other', value: stats.other, accent: 'bg-[#635B52]', text: 'text-[#635B52]' },
                 ].map((k) => (
-                  <div key={k.label} className="paper-card rounded-2xl p-5 flex items-center justify-between">
+                  <div key={k.label} className="paper-card rounded-2xl p-4 flex items-center justify-between">
                     <div>
-                      <div className="text-xs font-semibold text-[#635B52]">{k.label}</div>
-                      <div className={`font-display text-3xl font-bold mt-1 ${k.text}`}>
+                      <div className="text-[11px] font-semibold text-[#635B52]">{k.label}</div>
+                      <div className={`font-display text-2xl font-bold mt-1 ${k.text}`}>
                         {k.value}
                       </div>
                     </div>
@@ -1393,7 +1402,7 @@ export const DashboardPage: React.FC = () => {
                 ))}
               </div>
 
-              <div className="paper-card rounded-2xl p-3.5 flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+              <div className="paper-card rounded-2xl p-3.5 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -1401,25 +1410,44 @@ export const DashboardPage: React.FC = () => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search by Team ID, Team Name, Leader, Gmail, or Mobile..."
-                    className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                    className="w-full pl-10 pr-4 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
                   />
                 </div>
 
-                <div className="flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl shrink-0">
-                  {(['All', 'Male', 'Female', 'Other'] as const).map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setGenderFilter(g)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                        genderFilter === g
-                          ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
-                          : 'text-[#635B52] hover:text-[#171412]'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                    {(['All', 'Offline', 'Online'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setModeFilter(m)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          modeFilter === m
+                            ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        {m === 'All' ? 'All Modes' : m}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                    {(['All', 'Male', 'Female', 'Other'] as const).map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setGenderFilter(g)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          genderFilter === g
+                            ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -1451,6 +1479,7 @@ export const DashboardPage: React.FC = () => {
                           <th className="py-3.5 px-4">Gmail</th>
                           <th className="py-3.5 px-4 w-28">Gender</th>
                           <th className="py-3.5 px-4 w-36">Mobile</th>
+                          <th className="py-3.5 px-4 w-24">Mode</th>
                           <th className="py-3.5 px-4 w-28">Date</th>
                           <th className="py-3.5 px-4 w-32 text-right">Details</th>
                         </tr>
@@ -1461,8 +1490,8 @@ export const DashboardPage: React.FC = () => {
                             <td className="py-3.5 px-4 font-mono-code text-xs font-semibold text-[#8C8275]">
                               {String(idx + 1).padStart(2, '0')}
                             </td>
-                            <td className="py-3.5 px-4">
-                              <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-1 rounded-md border border-[#F3D2C9]">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-1 rounded-md border border-[#F3D2C9] whitespace-nowrap inline-block">
                                 {team.teamId}
                               </span>
                             </td>
@@ -1484,6 +1513,17 @@ export const DashboardPage: React.FC = () => {
                             </td>
                             <td className="py-3.5 px-4 font-mono-code text-xs text-[#171412]">
                               +91 {team.mobileNumber}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                  team.participationMode === 'Online'
+                                    ? 'bg-[#EBF0FA] border-[#D4DFEE] text-[#1E4193]'
+                                    : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                }`}
+                              >
+                                {team.participationMode || 'Offline'}
+                              </span>
                             </td>
                             <td className="py-3.5 px-4 font-mono-code text-[11px] text-[#8C8275]">
                               {team.createdAt
@@ -1605,54 +1645,59 @@ export const DashboardPage: React.FC = () => {
                     ))}
                   </div>
 
-                  <select
-                    value={psCategoryFilter}
-                    onChange={(e) => {
-                      setPsCategoryFilter(e.target.value as 'All' | ProblemStatementCategory);
-                      setPsPage(1);
-                    }}
-                    aria-label="Filter by category"
-                    className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412]"
-                  >
-                    <option value="All">All Categories</option>
-                    <option value="Software">Software</option>
-                    <option value="Hardware">Hardware</option>
-                    <option value="Interdisciplinary">Interdisciplinary</option>
-                  </select>
+                  <div className="w-40">
+                    <CustomSelect
+                      compact
+                      ariaLabel="Filter by category"
+                      value={psCategoryFilter}
+                      onChange={(val) => {
+                        setPsCategoryFilter(val as 'All' | ProblemStatementCategory);
+                        setPsPage(1);
+                      }}
+                      options={[
+                        { value: 'All', label: 'All Categories' },
+                        { value: 'Software', label: 'Software' },
+                        { value: 'Hardware', label: 'Hardware' },
+                        { value: 'Interdisciplinary', label: 'Interdisciplinary' },
+                      ]}
+                    />
+                  </div>
 
-                  <select
-                    value={psDomainFilter}
-                    onChange={(e) => {
-                      setPsDomainFilter(e.target.value);
-                      setPsPage(1);
-                    }}
-                    aria-label="Filter by domain"
-                    className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412]"
-                  >
-                    <option value="All">All Domains</option>
-                    {psDomains.map((dom) => (
-                      <option key={dom} value={dom}>
-                        {dom}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-44">
+                    <CustomSelect
+                      compact
+                      ariaLabel="Filter by domain"
+                      value={psDomainFilter}
+                      onChange={(val) => {
+                        setPsDomainFilter(val);
+                        setPsPage(1);
+                      }}
+                      options={[
+                        { value: 'All', label: 'All Domains' },
+                        ...psDomains.map((dom) => ({ value: dom, label: dom })),
+                      ]}
+                    />
+                  </div>
 
-                  <select
-                    value={psSort}
-                    onChange={(e) => {
-                      setPsSort(e.target.value);
-                      setPsPage(1);
-                    }}
-                    aria-label="Sort problem statements"
-                    className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412]"
-                  >
-                    <option value="updatedAt:desc">Recently Updated</option>
-                    <option value="createdAt:desc">Newest Created</option>
-                    <option value="psId:asc">PS ID (A-Z)</option>
-                    <option value="title:asc">Title (A-Z)</option>
-                    <option value="domain:asc">Domain (A-Z)</option>
-                    <option value="status:desc">Status (Published first)</option>
-                  </select>
+                  <div className="w-48">
+                    <CustomSelect
+                      compact
+                      ariaLabel="Sort problem statements"
+                      value={psSort}
+                      onChange={(val) => {
+                        setPsSort(val);
+                        setPsPage(1);
+                      }}
+                      options={[
+                        { value: 'updatedAt:desc', label: 'Recently Updated' },
+                        { value: 'createdAt:desc', label: 'Newest Created' },
+                        { value: 'psId:asc', label: 'PS ID (A-Z)' },
+                        { value: 'title:asc', label: 'Title (A-Z)' },
+                        { value: 'domain:asc', label: 'Domain (A-Z)' },
+                        { value: 'status:desc', label: 'Status (Published first)' },
+                      ]}
+                    />
+                  </div>
                 </div>
               </div>
 

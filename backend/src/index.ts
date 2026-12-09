@@ -350,7 +350,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           {
             sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
                          registration_type, college_name, course_type, department_code,
-                         role_designation, organization_name, created_at
+                         role_designation, organization_name, participation_mode, created_at
                   FROM registered_teams WHERE team_id = ?`,
             args: [{ type: 'text', value: actor.teamId }],
           },
@@ -369,6 +369,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           departmentCode: String(r.department_code ?? ''),
           roleDesignation: String(r.role_designation ?? ''),
           organizationName: String(r.organization_name ?? ''),
+          participationMode: String(r.participation_mode || 'Offline'),
           createdAt: String(r.created_at),
         }));
         sendJson(res, 200, { teams });
@@ -382,7 +383,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const results = await dbExecute([
         `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
                 registration_type, college_name, course_type, department_code,
-                role_designation, organization_name, created_at
+                role_designation, organization_name, participation_mode, created_at
          FROM registered_teams ORDER BY id DESC`,
       ]);
       const teams = mapRows(results[0]).map((r) => ({
@@ -399,6 +400,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         departmentCode: String(r.department_code ?? ''),
         roleDesignation: String(r.role_designation ?? ''),
         organizationName: String(r.organization_name ?? ''),
+        participationMode: String(r.participation_mode || 'Offline'),
         createdAt: String(r.created_at),
       }));
       sendJson(res, 200, { teams });
@@ -414,6 +416,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const mobileNumber = requireMobile(body.mobileNumber, 'Mobile number');
       const password = String(body.password || '');
       const registrationType = String(body.registrationType || 'Student').trim() === 'Other' ? 'Other' : 'Student';
+      const participationMode = String(body.participationMode || 'Offline').trim() === 'Online' ? 'Online' : 'Offline';
       const collegeName = registrationType === 'Student' ? String(body.collegeName || '').trim() : '';
       const courseType = registrationType === 'Student' ? String(body.courseType || '').trim() : '';
       const departmentCode = registrationType === 'Student' ? String(body.departmentCode || '').trim() : '';
@@ -471,8 +474,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
               sql: `INSERT INTO registered_teams (
                       team_id, team_name, full_name, gmail, gender, mobile_number, password_hash,
                       registration_type, college_name, course_type, department_code,
-                      role_designation, organization_name, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                      role_designation, organization_name, participation_mode, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               args: [
                 { type: 'text', value: teamId },
                 { type: 'text', value: teamName },
@@ -487,6 +490,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
                 { type: 'text', value: departmentCode },
                 { type: 'text', value: roleDesignation },
                 { type: 'text', value: organizationName },
+                { type: 'text', value: participationMode },
                 { type: 'text', value: now },
               ],
             },

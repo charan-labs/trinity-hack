@@ -121,6 +121,7 @@ export async function ensureSchema(): Promise<void> {
       department_code TEXT NOT NULL DEFAULT '',
       role_designation TEXT NOT NULL DEFAULT '',
       organization_name TEXT NOT NULL DEFAULT '',
+      participation_mode TEXT NOT NULL DEFAULT 'Offline',
       created_at TEXT NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS team_members (
@@ -260,6 +261,7 @@ export async function ensureSchema(): Promise<void> {
     `ALTER TABLE registered_teams ADD COLUMN department_code TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE registered_teams ADD COLUMN role_designation TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE registered_teams ADD COLUMN organization_name TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN participation_mode TEXT NOT NULL DEFAULT 'Offline'`,
   ];
   for (const sql of teamAlterColumns) {
     try {

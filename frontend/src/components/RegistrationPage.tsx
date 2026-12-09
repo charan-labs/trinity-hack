@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MapPin,
   Phone,
   ShieldCheck,
   User,
@@ -21,6 +22,10 @@ import { CustomSelect } from './CustomSelect';
 
 type GenderOption = 'Male' | 'Female' | 'Other';
 type RegistrationTypeOption = 'Student' | 'Other';
+type ParticipationModeOption = 'Offline' | 'Online';
+
+const OFFLINE_VENUE =
+  'Trinity College of Engineering and Technology (Autonomous), Bandarikunta, Peddapalli - 505 172, Telangana, India';
 
 interface RegistrationForm {
   teamName: string;
@@ -30,6 +35,7 @@ interface RegistrationForm {
   mobileNumber: string;
   password: string;
   registrationType: RegistrationTypeOption;
+  participationMode: ParticipationModeOption;
   collegeName: string;
   courseType: string;
   departmentCode: string;
@@ -52,6 +58,7 @@ export const RegistrationPage: React.FC = () => {
     mobileNumber: '',
     password: '',
     registrationType: 'Student',
+    participationMode: 'Offline',
     collegeName: '',
     courseType: 'B.Tech',
     departmentCode: 'CSE',
@@ -140,6 +147,7 @@ export const RegistrationPage: React.FC = () => {
         mobileNumber: mobile,
         password: form.password,
         registrationType: form.registrationType,
+        participationMode: form.participationMode,
         collegeName: form.registrationType === 'Student' ? form.collegeName.trim() : undefined,
         courseType: form.registrationType === 'Student' ? form.courseType : undefined,
         departmentCode: form.registrationType === 'Student' ? form.departmentCode : undefined,
@@ -175,6 +183,7 @@ export const RegistrationPage: React.FC = () => {
       mobileNumber: '',
       password: '',
       registrationType: 'Student',
+      participationMode: 'Offline',
       collegeName: '',
       courseType: 'B.Tech',
       departmentCode: 'CSE',
@@ -430,6 +439,48 @@ export const RegistrationPage: React.FC = () => {
                         })}
                       </div>
                     </div>
+                  </div>
+
+                  {/* Participation Mode: Offline / Online */}
+                  <div className="space-y-2.5">
+                    <div>
+                      <span className="block text-xs font-semibold text-[#171412] mb-1.5">
+                        Participation Mode
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F2EDE4] border border-[#E4DDD0]">
+                        {(['Offline', 'Online'] as const).map((mode) => {
+                          const selected = form.participationMode === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => setForm((s) => ({ ...s, participationMode: mode }))}
+                              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                                selected
+                                  ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                                  : 'text-[#635B52] hover:text-[#171412]'
+                              }`}
+                            >
+                              {mode}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {form.participationMode === 'Offline' && (
+                      <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+                        <MapPin className="w-4 h-4 text-[#E85D3F] shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#B83B20] block">
+                            Offline Venue
+                          </span>
+                          <span className="text-[#171412] font-medium leading-snug">
+                            {OFFLINE_VENUE}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
