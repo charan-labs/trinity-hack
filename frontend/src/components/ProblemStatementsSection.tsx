@@ -37,7 +37,7 @@ export const ProblemStatementsSection: React.FC<ProblemStatementsSectionProps> =
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'All' | ProblemStatementCategory>('All');
-  const [sortBy, setSortBy] = useState('psId:asc');
+  const [sortBy, setSortBy] = useState('psId:desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [activeProblem, setActiveProblem] = useState<ProblemStatementRecord | null>(null);
@@ -113,8 +113,10 @@ export const ProblemStatementsSection: React.FC<ProblemStatementsSectionProps> =
           case 'createdAt:desc':
             return b.createdAt.localeCompare(a.createdAt);
           case 'psId:asc':
-          default:
             return a.psId.localeCompare(b.psId, undefined, { numeric: true });
+          case 'psId:desc':
+          default:
+            return b.psId.localeCompare(a.psId, undefined, { numeric: true });
         }
       });
   }, [problems, searchQuery, categoryFilter, effectiveDomainFilter, sortBy]);
@@ -216,6 +218,7 @@ export const ProblemStatementsSection: React.FC<ProblemStatementsSectionProps> =
                   setPage(1);
                 }}
                 options={[
+                  { value: 'psId:desc', label: 'PS ID (Z-A)' },
                   { value: 'psId:asc', label: 'PS ID (A-Z)' },
                   { value: 'title:asc', label: 'Title (A-Z)' },
                   { value: 'domain:asc', label: 'Domain (A-Z)' },
@@ -288,8 +291,6 @@ export const ProblemStatementsSection: React.FC<ProblemStatementsSectionProps> =
                     setSearchQuery('');
                     setCategoryFilter('All');
                     onThemeFilterChange('All');
-                    setSortBy('psId:asc');
-                    setPage(1);
                   }}
                   className="mt-2 text-sm font-semibold text-[#E85D3F] hover:text-[#B83B20] cursor-pointer"
                 >
