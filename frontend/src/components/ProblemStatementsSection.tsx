@@ -288,6 +288,8 @@ export const ProblemStatementsSection: React.FC<ProblemStatementsSectionProps> =
                     setSearchQuery('');
                     setCategoryFilter('All');
                     onThemeFilterChange('All');
+                    setSortBy('psId:asc');
+                    setPage(1);
                   }}
                   className="mt-2 text-sm font-semibold text-[#E85D3F] hover:text-[#B83B20] cursor-pointer"
                 >

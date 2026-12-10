@@ -189,7 +189,7 @@ export const DashboardPage: React.FC = () => {
   const [psStatusFilter, setPsStatusFilter] = useState<'ALL' | ProblemStatementStatus>('ALL');
   const [psCategoryFilter, setPsCategoryFilter] = useState<'All' | ProblemStatementCategory>('All');
   const [psDomainFilter, setPsDomainFilter] = useState('All');
-  const [psSort, setPsSort] = useState('updatedAt:desc');
+  const [psSort, setPsSort] = useState('psId:asc');
   const [loadingProblems, setLoadingProblems] = useState(false);
   const [psModalOpen, setPsModalOpen] = useState(false);
   const [editingPs, setEditingPs] = useState<ProblemStatementRecord | null>(null);
