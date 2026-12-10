@@ -67,6 +67,8 @@ export const RegistrationPage: React.FC = () => {
   });
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedTeamId, setSubmittedTeamId] = useState<string | null>(null);
   const [submittedData, setSubmittedData] = useState<RegistrationForm | null>(null);
@@ -118,6 +120,10 @@ export const RegistrationPage: React.FC = () => {
     }
     if (form.password.length < 6) {
       setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (form.password !== confirmPassword) {
+      setError('Portal Password and Confirm Portal Password do not match.');
       return;
     }
 
@@ -174,6 +180,7 @@ export const RegistrationPage: React.FC = () => {
   const handleReset = () => {
     setSubmittedTeamId(null);
     setSubmittedData(null);
+    setConfirmPassword('');
     setError(null);
     setForm({
       teamName: '',
@@ -342,7 +349,7 @@ export const RegistrationPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="grid sm:grid-cols-2 gap-4">
+                  <div className="grid sm:grid-cols-2 gap-4 items-end">
                     {/* Team Name */}
                     <div>
                       <label
@@ -371,7 +378,10 @@ export const RegistrationPage: React.FC = () => {
                         htmlFor="reg-full-name"
                         className="block text-xs font-semibold text-[#171412] mb-1.5"
                       >
-                        Team Leader Full Name
+                        Team Leader Full Name{' '}
+                        <span className="text-[10px] font-normal text-[#635B52]">
+                          (As per Aadhaar or ID proof)
+                        </span>
                       </label>
                       <div className="relative">
                         <User className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -388,7 +398,134 @@ export const RegistrationPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Gender + Registration Type side by side */}
+                  {/* Registration Type */}
+                  <div>
+                    <span className="block text-xs font-semibold text-[#171412] mb-1.5">
+                      Registration Type
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F2EDE4] border border-[#E4DDD0]">
+                      {(['Student', 'Other'] as const).map((rt) => {
+                        const selected = form.registrationType === rt;
+                        return (
+                          <button
+                            key={rt}
+                            type="button"
+                            onClick={() => setForm((s) => ({ ...s, registrationType: rt }))}
+                            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                              selected
+                                ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                                : 'text-[#635B52] hover:text-[#171412]'
+                            }`}
+                          >
+                            {rt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Academic Institution / Organization Details */}
+                  <div className="space-y-2.5">
+                    <span className="block font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                      {form.registrationType === 'Student'
+                        ? 'Academic Institution'
+                        : 'Organization Details'}
+                    </span>
+
+                    {form.registrationType === 'Student' ? (
+                      <div className="space-y-4 rounded-2xl bg-[#FAF7F2]/60 border border-[#E4DDD0] p-4">
+                        <div>
+                          <label
+                            htmlFor="reg-college"
+                            className="block text-xs font-semibold text-[#171412] mb-1.5"
+                          >
+                            College Name
+                          </label>
+                          <div className="relative">
+                            <GraduationCap className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              id="reg-college"
+                              type="text"
+                              required
+                              value={form.collegeName}
+                              onChange={(e) =>
+                                setForm((s) => ({ ...s, collegeName: e.target.value }))
+                              }
+                              placeholder="e.g., Trinity College of Engineering and Technology"
+                              className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <CustomSelect
+                            label="Course Type"
+                            required
+                            value={form.courseType}
+                            onChange={(val) => setForm((s) => ({ ...s, courseType: val }))}
+                            options={courseOptions.map((c) => ({ value: c, label: c }))}
+                          />
+                          <CustomSelect
+                            label="Department Code"
+                            required
+                            value={form.departmentCode}
+                            onChange={(val) => setForm((s) => ({ ...s, departmentCode: val }))}
+                            options={departmentOptions.map((d) => ({ value: d, label: d }))}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid sm:grid-cols-2 gap-4 rounded-2xl bg-[#FAF7F2]/60 border border-[#E4DDD0] p-4">
+                        <div>
+                          <label
+                            htmlFor="reg-role"
+                            className="block text-xs font-semibold text-[#171412] mb-1.5"
+                          >
+                            Role / Designation
+                          </label>
+                          <div className="relative">
+                            <Briefcase className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              id="reg-role"
+                              type="text"
+                              required
+                              value={form.roleDesignation}
+                              onChange={(e) =>
+                                setForm((s) => ({ ...s, roleDesignation: e.target.value }))
+                              }
+                              placeholder="e.g., Faculty Mentor / Industry Lead"
+                              className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="reg-org"
+                            className="block text-xs font-semibold text-[#171412] mb-1.5"
+                          >
+                            Organization / Institution Name
+                          </label>
+                          <div className="relative">
+                            <Building className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                            <input
+                              id="reg-org"
+                              type="text"
+                              required
+                              value={form.organizationName}
+                              onChange={(e) =>
+                                setForm((s) => ({ ...s, organizationName: e.target.value }))
+                              }
+                              placeholder="e.g., Tech Corp / Research Lab"
+                              className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Gender + Participation Mode */}
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
                       <span className="block text-xs font-semibold text-[#171412] mb-1.5">
@@ -417,34 +554,6 @@ export const RegistrationPage: React.FC = () => {
 
                     <div>
                       <span className="block text-xs font-semibold text-[#171412] mb-1.5">
-                        Registration Type
-                      </span>
-                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F2EDE4] border border-[#E4DDD0]">
-                        {(['Student', 'Other'] as const).map((rt) => {
-                          const selected = form.registrationType === rt;
-                          return (
-                            <button
-                              key={rt}
-                              type="button"
-                              onClick={() => setForm((s) => ({ ...s, registrationType: rt }))}
-                              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                selected
-                                  ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
-                                  : 'text-[#635B52] hover:text-[#171412]'
-                              }`}
-                            >
-                              {rt}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Participation Mode: Offline / Online */}
-                  <div className="space-y-2.5">
-                    <div>
-                      <span className="block text-xs font-semibold text-[#171412] mb-1.5">
                         Participation Mode
                       </span>
                       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F2EDE4] border border-[#E4DDD0]">
@@ -467,21 +576,21 @@ export const RegistrationPage: React.FC = () => {
                         })}
                       </div>
                     </div>
-
-                    {form.participationMode === 'Offline' && (
-                      <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
-                        <MapPin className="w-4 h-4 text-[#E85D3F] shrink-0 mt-0.5" />
-                        <div>
-                          <span className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#B83B20] block">
-                            Offline Venue
-                          </span>
-                          <span className="text-[#171412] font-medium leading-snug">
-                            {OFFLINE_VENUE}
-                          </span>
-                        </div>
-                      </div>
-                    )}
                   </div>
+
+                  {form.participationMode === 'Offline' && (
+                    <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+                      <MapPin className="w-4 h-4 text-[#E85D3F] shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#B83B20] block">
+                          Offline Venue
+                        </span>
+                        <span className="text-[#171412] font-medium leading-snug">
+                          {OFFLINE_VENUE}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Section 02: Contact & Portal Credentials */}
@@ -550,146 +659,93 @@ export const RegistrationPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Password */}
-                  <div>
-                    <label
-                      htmlFor="reg-password"
-                      className="block text-xs font-semibold text-[#171412] mb-1.5"
-                    >
-                      Portal Password
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        id="reg-password"
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={6}
-                        value={form.password}
-                        onChange={(e) => setForm((s) => ({ ...s, password: e.target.value }))}
-                        placeholder="Create a password (min 6 characters)"
-                        className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8C8275] hover:text-[#171412] cursor-pointer"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  {/* Portal Password & Confirm Portal Password */}
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        htmlFor="reg-password"
+                        className="block text-xs font-semibold text-[#171412] mb-1.5"
                       >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
+                        Portal Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="reg-password"
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={form.password}
+                          onChange={(e) => setForm((s) => ({ ...s, password: e.target.value }))}
+                          placeholder="Min 6 characters"
+                          className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8C8275] hover:text-[#171412] cursor-pointer"
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="reg-confirm-password"
+                        className="block text-xs font-semibold text-[#171412] mb-1.5"
+                      >
+                        Confirm Portal Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="reg-confirm-password"
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter password"
+                          className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 ${
+                            confirmPassword && confirmPassword !== form.password
+                              ? 'border-[#E85D3F]'
+                              : 'border-[#E4DDD0] focus:border-[#E85D3F]'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPassword((v) => !v)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8C8275] hover:text-[#171412] cursor-pointer"
+                          aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                        >
+                          {showConfirmPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                      {confirmPassword && confirmPassword !== form.password && (
+                        <p className="mt-1.5 text-[11px] font-semibold text-[#B83B20]">
+                          Portal Password and Confirm Portal Password must match.
+                        </p>
+                      )}
+                      {confirmPassword &&
+                        confirmPassword === form.password &&
+                        form.password.length >= 6 && (
+                          <p className="mt-1.5 text-[11px] font-semibold text-[#215747] inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Passwords match
+                          </p>
                         )}
-                      </button>
                     </div>
                   </div>
-                </div>
-
-                {/* Section 03: Academic / Organization Details */}
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 pb-1.5 border-b border-[#EFE9DE]">
-                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#F2EDE4] text-[#171412]">
-                      03
-                    </span>
-                    <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                      {form.registrationType === 'Student'
-                        ? 'Academic Institution'
-                        : 'Organization Details'}
-                    </span>
-                  </div>
-
-                {form.registrationType === 'Student' ? (
-                  <div className="space-y-4 rounded-2xl bg-[#FAF7F2]/60 border border-[#E4DDD0] p-4">
-                    <div>
-                      <label
-                        htmlFor="reg-college"
-                        className="block text-xs font-semibold text-[#171412] mb-1.5"
-                      >
-                        College Name
-                      </label>
-                      <div className="relative">
-                        <GraduationCap className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          id="reg-college"
-                          type="text"
-                          required
-                          value={form.collegeName}
-                          onChange={(e) =>
-                            setForm((s) => ({ ...s, collegeName: e.target.value }))
-                          }
-                          placeholder="e.g., Trinity College of Engineering and Technology"
-                          className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid sm:grid-cols-2 gap-4">
-                      <CustomSelect
-                        label="Course Type"
-                        required
-                        value={form.courseType}
-                        onChange={(val) => setForm((s) => ({ ...s, courseType: val }))}
-                        options={courseOptions.map((c) => ({ value: c, label: c }))}
-                      />
-                      <CustomSelect
-                        label="Department Code"
-                        required
-                        value={form.departmentCode}
-                        onChange={(val) => setForm((s) => ({ ...s, departmentCode: val }))}
-                        options={departmentOptions.map((d) => ({ value: d, label: d }))}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid sm:grid-cols-2 gap-4 rounded-2xl bg-[#FAF7F2]/60 border border-[#E4DDD0] p-4">
-                    <div>
-                      <label
-                        htmlFor="reg-role"
-                        className="block text-xs font-semibold text-[#171412] mb-1.5"
-                      >
-                        Role / Designation
-                      </label>
-                      <div className="relative">
-                        <Briefcase className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          id="reg-role"
-                          type="text"
-                          required
-                          value={form.roleDesignation}
-                          onChange={(e) =>
-                            setForm((s) => ({ ...s, roleDesignation: e.target.value }))
-                          }
-                          placeholder="e.g., Faculty Mentor / Industry Lead"
-                          className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="reg-org"
-                        className="block text-xs font-semibold text-[#171412] mb-1.5"
-                      >
-                        Organization / Institution Name
-                      </label>
-                      <div className="relative">
-                        <Building className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          id="reg-org"
-                          type="text"
-                          required
-                          value={form.organizationName}
-                          onChange={(e) =>
-                            setForm((s) => ({ ...s, organizationName: e.target.value }))
-                          }
-                          placeholder="e.g., Tech Corp / Research Lab"
-                          className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
                 </div>
 
                 <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#EFE9DE]">
@@ -702,7 +758,10 @@ export const RegistrationPage: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={
+                      submitting ||
+                      (confirmPassword.length > 0 && confirmPassword !== form.password)
+                    }
                     className="group inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] disabled:opacity-60 text-[#FFFDF9] font-semibold text-sm transition-colors cursor-pointer shadow-xs"
                   >
                     {submitting ? (
