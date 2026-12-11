@@ -1858,11 +1858,17 @@ export const DashboardPage: React.FC = () => {
                   Turso Live
                 </span>
               </div>
-              <p className="text-xs text-[#635B52] mt-1 truncate">{tabTitles[activeTab].subtitle}</p>
+              <p className="text-xs text-[#635B52] mt-1 leading-snug xl:truncate">{tabTitles[activeTab].subtitle}</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 shrink-0">
+          <div
+            className={
+              activeTab === 'problems' && canViewProblems
+                ? 'grid grid-cols-3 sm:flex sm:flex-wrap xl:flex-nowrap items-center gap-1.5 w-full xl:w-auto xl:shrink-0 [&>button]:justify-center [&>a]:justify-center'
+                : 'flex flex-wrap xl:flex-nowrap items-center gap-1.5 w-full xl:w-auto xl:shrink-0'
+            }
+          >
             <a
               href="#home"
               className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412]"
@@ -1891,7 +1897,7 @@ export const DashboardPage: React.FC = () => {
               </button>
             )}
             {activeTab === 'problems' && canViewProblems && (
-              <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5">
+              <div className="contents xl:flex xl:flex-nowrap xl:items-center xl:gap-1.5">
                 <button
                   type="button"
                   disabled={exportingPs}
