@@ -78,12 +78,31 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(apiUrl(path), { ...options, headers });
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error((payload as { error?: string }).error || `Request failed (${res.status})`);
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch(apiUrl(path), {
+      ...options,
+      headers,
+      signal: options.signal ?? controller.signal,
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(
+        (payload as { error?: string }).error || `Request failed (${res.status})`
+      ) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
+    return payload as T;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Request timed out. Please check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeoutId);
   }
-  return payload as T;
 }
 
 export async function registerTeam(input: {
@@ -148,8 +167,11 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
   try {
     const data = await apiFetch<{ user: AuthUser }>('/api/auth/me');
     return data.user;
-  } catch {
-    clearAuthToken();
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 401 || status === 403) {
+      clearAuthToken();
+    }
     return null;
   }
 }

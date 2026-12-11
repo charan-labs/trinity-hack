@@ -1751,7 +1751,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
       const results = await dbExecute([
         {
-          sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number, created_at
+          sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
+                       registration_type, college_name, course_type, department_code,
+                       role_designation, organization_name, participation_mode, created_at
                 FROM registered_teams WHERE team_id = ?`,
           args: [{ type: 'text', value: actor.teamId }],
         },

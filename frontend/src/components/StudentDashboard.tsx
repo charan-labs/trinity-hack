@@ -475,6 +475,20 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <Loader2 className="w-4 h-4 animate-spin text-[#E85D3F]" />
               Loading team workspace...
             </div>
+          ) : !team ? (
+            <div className="paper-card rounded-2xl p-10 text-center space-y-3">
+              <p className="text-sm font-semibold text-[#171412]">
+                Unable to load your team profile right now.
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadStudentData()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Loading Team
+              </button>
+            </div>
           ) : (
             <>
               {/* SECTION 1: TEAM DETAILS */}

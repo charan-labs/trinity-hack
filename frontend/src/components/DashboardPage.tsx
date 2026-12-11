@@ -374,6 +374,10 @@ export const DashboardPage: React.FC = () => {
         return;
       }
 
+      if (me.role === 'TEAM_LEADER') {
+        return;
+      }
+
       const teamList = await fetchTeams();
       setTeams(teamList);
 
@@ -383,7 +387,7 @@ export const DashboardPage: React.FC = () => {
         me.role === 'SPOC'
       ) {
         const [users, inquiries] = await Promise.all([
-          fetchAdminUsers(),
+          fetchAdminUsers().catch(() => [] as AuthUser[]),
           fetchAdminInquiries().catch(() => [] as InquiryRecord[]),
           loadProblemStatements(),
           loadRegistrationOptions(),
@@ -398,7 +402,7 @@ export const DashboardPage: React.FC = () => {
         await loadProblemStatements();
       }
       if (me.role === 'DEVELOPER') {
-        const logs = await fetchAuditLogs();
+        const logs = await fetchAuditLogs().catch(() => [] as AuditLogEntry[]);
         setAuditLogs(logs);
       }
     } catch (err) {
@@ -1246,6 +1250,18 @@ export const DashboardPage: React.FC = () => {
     window.location.hash = '#login';
   };
 
+  if (loadingTeams && !currentUser) {
+    return (
+      <div className="min-h-screen bg-[#F9F6F0] text-[#171412] flex items-center justify-center p-6">
+        <div className="paper-card rounded-3xl px-8 py-10 text-center space-y-3 border border-[#E4DDD0] shadow-xs">
+          <Loader2 className="w-6 h-6 animate-spin text-[#E85D3F] mx-auto" />
+          <p className="text-sm font-semibold text-[#171412]">Loading dashboard workspace...</p>
+          <p className="text-xs text-[#635B52]">Verifying session and syncing live data.</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!loadingTeams && !currentUser) {
     return (
       <div className="min-h-screen bg-[#F9F6F0] text-[#171412] flex items-center justify-center p-4">
@@ -1283,7 +1299,7 @@ export const DashboardPage: React.FC = () => {
     );
   }
 
-  if (!loadingTeams && currentUser?.role === 'TEAM_LEADER') {
+  if (currentUser?.role === 'TEAM_LEADER') {
     return <StudentDashboard currentUser={currentUser} onSignOut={handleSignOut} />;
   }
 
