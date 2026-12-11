@@ -18,7 +18,10 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
@@ -148,6 +151,8 @@ const EMPTY_PS_FORM: ProblemStatementInput = {
 
 export const DashboardPage: React.FC = () => {
   const workspaceContentRef = useRef<HTMLDivElement>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>('teams');
 
@@ -1464,8 +1469,61 @@ export const DashboardPage: React.FC = () => {
       id="dashboard"
       className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#F9F6F0] text-[#171412] flex flex-col lg:flex-row"
     >
-      {/* Left Calm Paper-and-Ink Sidebar (Cadence Style) */}
-      <aside className="lg:w-64 bg-[#F4EFE6] text-[#171412] border-b lg:border-b-0 lg:border-r border-[#E4DDD0] flex flex-col shrink-0">
+      {/* Mobile Top Brand Bar */}
+      <div className="lg:hidden sticky top-0 z-30 bg-[#F4EFE6]/95 backdrop-blur-md border-b border-[#E4DDD0] px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="Open navigation menu"
+            className="p-2 rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] cursor-pointer"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <a href="#home" className="inline-flex items-baseline gap-1.5">
+            <span className="font-display font-extrabold text-lg tracking-[-0.03em] text-[#171412]">
+              TRINITY
+            </span>
+            <span className="font-display font-extrabold text-lg italic text-[#E85D3F]">
+              HACK
+            </span>
+          </a>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="font-mono-code text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
+            Console
+          </span>
+          {currentUser && (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[11px] font-semibold text-[#B83B20] cursor-pointer"
+            >
+              <LogOut className="w-3 h-3" />
+              Logout
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Slide-Over Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-[#171412]/50 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      {/* Left Calm Paper-and-Ink Sidebar (Collapsible on Desktop + Slide Drawer on Mobile) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-72 bg-[#F4EFE6] text-[#171412] border-r border-[#E4DDD0] flex flex-col shrink-0 transition-all duration-200 lg:static ${
+          mobileNavOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        } ${
+          sidebarOpen
+            ? 'lg:translate-x-0 lg:w-64'
+            : 'lg:-translate-x-full lg:w-0 lg:overflow-hidden lg:border-r-0'
+        }`}
+      >
         {/* Brand Header (aligned with top workspace bar) */}
         <div className="px-5 py-4 lg:h-19 border-b border-[#E4DDD0] flex items-center justify-between shrink-0">
           <a href="#home" className="inline-flex items-baseline gap-1.5">
@@ -1480,26 +1538,29 @@ export const DashboardPage: React.FC = () => {
             <span className="font-mono-code text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
               Console
             </span>
-            {currentUser && (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[11px] font-semibold text-[#B83B20] cursor-pointer"
-              >
-                <LogOut className="w-3 h-3" />
-                Logout
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation menu"
+              className="lg:hidden p-1.5 rounded-lg text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
         {/* Workspace Nav */}
-        <div className="px-4 py-3 lg:p-4 lg:flex-1 lg:overflow-y-auto no-scrollbar space-y-2">
-          <div className="hidden lg:block px-2.5 pt-1 font-mono-code text-[10px] font-bold uppercase tracking-widest text-[#8C8275]">
+        <div className="p-4 flex-1 overflow-y-auto no-scrollbar space-y-2">
+          <div className="px-2.5 pt-1 font-mono-code text-[10px] font-bold uppercase tracking-widest text-[#8C8275]">
             Workspace
           </div>
           <nav
-            className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-col gap-1.5 lg:gap-1 [&>button]:px-2.5 [&>button]:py-2 [&>button]:text-[11px] lg:[&>button]:px-3.5 lg:[&>button]:py-2.5 lg:[&>button]:text-xs [&>button]:text-left"
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest('button')) {
+                setMobileNavOpen(false);
+              }
+            }}
+            className="flex flex-col gap-1"
             aria-label="Dashboard Navigation"
           >
             <button
@@ -1737,7 +1798,7 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Bottom Portal Shortcut & User Card */}
-        <div className="hidden lg:block p-4 border-t border-[#E4DDD0] space-y-3 shrink-0">
+        <div className="p-4 border-t border-[#E4DDD0] space-y-3 shrink-0">
           <a
             href="#home"
             className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 transition-colors"
@@ -1783,17 +1844,32 @@ export const DashboardPage: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Top Workspace Action Bar (aligned with sidebar brand header) */}
         <div className="bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0] px-4 sm:px-6 py-3 sm:py-3.5 lg:min-h-19 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-xl sm:text-2xl font-bold text-[#171412] tracking-tight leading-none whitespace-nowrap">
-                {tabTitles[activeTab].title}
-              </h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[10px] font-semibold whitespace-nowrap shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#2A6F5B]" />
-                Turso Live
-              </span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              title={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+              aria-label={sidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+              className="hidden lg:inline-flex items-center justify-center p-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-[#635B52] hover:text-[#171412] cursor-pointer shrink-0 transition-colors"
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="w-4 h-4" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4" />
+              )}
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#171412] tracking-tight leading-none whitespace-nowrap">
+                  {tabTitles[activeTab].title}
+                </h1>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[10px] font-semibold whitespace-nowrap shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#2A6F5B]" />
+                  Turso Live
+                </span>
+              </div>
+              <p className="text-xs text-[#635B52] mt-1 truncate">{tabTitles[activeTab].subtitle}</p>
             </div>
-            <p className="text-xs text-[#635B52] mt-1 truncate">{tabTitles[activeTab].subtitle}</p>
           </div>
 
           <div className="flex flex-wrap xl:flex-nowrap items-center gap-1.5 shrink-0">
