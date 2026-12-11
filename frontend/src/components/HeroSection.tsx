@@ -10,7 +10,8 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { ANNOUNCEMENTS, INSTITUTION_INFO, PROCESS_FLOW } from '../data/hackathonData';
+import { DEFAULT_HERO_PULSE, INSTITUTION_INFO, PROCESS_FLOW } from '../data/hackathonData';
+import { fetchSiteContent, HeroPulseContent } from '../lib/api';
 import { CustomArrowRight, CustomCurvedArrow, CustomDiagonalArrow } from './CustomArrows';
 
 const tagStyles: Record<string, { pill: string; dot: string; href: string }> = {
@@ -94,16 +95,38 @@ function getTimeRemaining(targetIso: string): CountdownState {
 }
 
 export const HeroSection: React.FC = () => {
+  const [pulse, setPulse] = useState<HeroPulseContent>(DEFAULT_HERO_PULSE);
   const [countdown, setCountdown] = useState<CountdownState>(() =>
-    getTimeRemaining('2026-12-15T09:30:00+05:30')
+    getTimeRemaining(DEFAULT_HERO_PULSE.countdownTargetIso)
   );
 
   useEffect(() => {
+    void fetchSiteContent<HeroPulseContent>('HERO_PULSE')
+      .then((res) => {
+        if (res.found && res.content) {
+          setPulse({
+            ...DEFAULT_HERO_PULSE,
+            ...res.content,
+            items:
+              Array.isArray(res.content.items) && res.content.items.length > 0
+                ? res.content.items
+                : DEFAULT_HERO_PULSE.items,
+          });
+        }
+      })
+      .catch(() => {
+        // Keep default pulse content when offline
+      });
+  }, []);
+
+  useEffect(() => {
+    const targetIso = pulse.countdownTargetIso || DEFAULT_HERO_PULSE.countdownTargetIso;
+    setCountdown(getTimeRemaining(targetIso));
     const timer = setInterval(() => {
-      setCountdown(getTimeRemaining('2026-12-15T09:30:00+05:30'));
+      setCountdown(getTimeRemaining(targetIso));
     }, 60000);
     return () => clearInterval(timer);
-  }, []);
+  }, [pulse.countdownTargetIso]);
 
   return (
     <div id="home" className="bg-[#F9F6F0] text-[#171412]">
@@ -207,25 +230,26 @@ export const HeroSection: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <span className="font-mono-code text-[10px] sm:text-[11px] font-medium uppercase tracking-widest text-[#8C8275] block">
-                      DEC 15, 2026 &bull; PEDDAPALLI
+                      {pulse.eyebrow}
                     </span>
                     <h2 className="font-display font-bold text-base sm:text-lg text-[#171412] mt-0.5">
-                      Hackathon Pulse &amp; Updates
+                      {pulse.heading}
                     </h2>
                   </div>
                   <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[11px] font-semibold shrink-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#2A6F5B] animate-pulse" />
-                    Live
+                    {pulse.statusBadge}
                   </span>
                 </div>
 
                 <div className="space-y-2.5">
-                  {ANNOUNCEMENTS.map((item) => {
+                  {pulse.items.map((item) => {
                     const style = tagStyles[item.tag] || tagStyles.Update;
+                    const itemHref = item.href?.trim() || style.href;
                     return (
                       <a
                         key={item.id}
-                        href={style.href}
+                        href={itemHref}
                         className="group rounded-xl bg-[#FAF7F2] hover:bg-[#FFFDF9] border border-[#EFE9DE] px-3 sm:px-4 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-3 hover:border-[#CFC5B4] hover:shadow-2xs transition-all"
                       >
                         <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0 sm:flex-1">
@@ -265,14 +289,14 @@ export const HeroSection: React.FC = () => {
                   <div className="flex items-center gap-2 text-xs font-medium">
                     <Clock className="w-4 h-4 text-[#E85D3F] shrink-0" />
                     <span>
-                      Inauguration &amp; Problem Release in{' '}
+                      {pulse.countdownLabel}{' '}
                       <strong className="font-semibold text-[#FFFDF9]">
                         {countdown.days}d {countdown.hours}h {countdown.minutes}m
                       </strong>
                     </span>
                   </div>
                   <span className="font-mono-code text-[11px] text-[#A39A8E] shrink-0">
-                    15 Dec 2026
+                    {pulse.countdownDateLabel}
                   </span>
                 </div>
               </div>

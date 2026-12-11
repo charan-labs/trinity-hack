@@ -2872,7 +2872,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         key !== 'GUIDELINES_PAGE' &&
         key !== 'IDEA_PPT_PAGE' &&
         key !== 'SPOC_DIRECTORY' &&
-        key !== 'IMPLEMENTATION_TEAM'
+        key !== 'IMPLEMENTATION_TEAM' &&
+        key !== 'HERO_PULSE'
       ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
@@ -2914,7 +2915,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         key !== 'GUIDELINES_PAGE' &&
         key !== 'IDEA_PPT_PAGE' &&
         key !== 'SPOC_DIRECTORY' &&
-        key !== 'IMPLEMENTATION_TEAM'
+        key !== 'IMPLEMENTATION_TEAM' &&
+        key !== 'HERO_PULSE'
       ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;

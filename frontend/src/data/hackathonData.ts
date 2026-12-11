@@ -12,6 +12,7 @@ import {
   SpocInfo,
   TeamMember,
 } from '../types/hackathon';
+import type { HeroPulseContent } from '../lib/api';
 
 export const INSTITUTION_INFO = {
   name: 'Trinity College of Engineering and Technology',
@@ -93,6 +94,45 @@ export const ANNOUNCEMENTS: Announcement[] = [
       'Top 20 finalists compete in a 24-hour on-campus build sprint, followed by the Annual Technical Fest exhibition in February 2027.',
   },
 ];
+
+export const DEFAULT_HERO_PULSE: HeroPulseContent = {
+  eyebrow: 'DEC 15, 2026 • PEDDAPALLI',
+  heading: 'Hackathon Pulse & Updates',
+  statusBadge: 'Live',
+  countdownLabel: 'Inauguration & Problem Release in',
+  countdownTargetIso: '2026-12-15T09:30:00+05:30',
+  countdownDateLabel: '15 Dec 2026',
+  items: [
+    {
+      id: 'pulse-1',
+      date: 'Dec 15, 2026',
+      title: 'Inauguration & Problem Statement Release',
+      tag: 'Urgent',
+      href: '#problems',
+    },
+    {
+      id: 'pulse-2',
+      date: 'Dec 15 – Jan',
+      title: 'Registration Phase & Team Roster Lock',
+      tag: 'New',
+      href: '#guidelines-institutes',
+    },
+    {
+      id: 'pulse-3',
+      date: 'Mid Jan 2027',
+      title: 'Hybrid Preliminary Screening (10-Min Pitch)',
+      tag: 'Update',
+      href: '#process-flow',
+    },
+    {
+      id: 'pulse-4',
+      date: 'Late Jan 2027',
+      title: '24-Hour Offline Grand Finale & Tech Fest',
+      tag: 'Deadline',
+      href: '#implementation',
+    },
+  ],
+};
 
 export const PROCESS_FLOW: ProcessStep[] = [
   {

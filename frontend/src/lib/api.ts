@@ -630,10 +630,35 @@ export interface IdeaPptPageContent {
   }>;
 }
 
+export interface HeroPulseItem {
+  id: string;
+  date: string;
+  title: string;
+  tag: 'Urgent' | 'New' | 'Update' | 'Deadline';
+  href?: string;
+}
+
+export interface HeroPulseContent {
+  eyebrow: string;
+  heading: string;
+  statusBadge: string;
+  countdownLabel: string;
+  countdownTargetIso: string;
+  countdownDateLabel: string;
+  items: HeroPulseItem[];
+}
+
 import type { SpocInfo, TeamMember } from '../types/hackathon';
 
+export type SiteContentKey =
+  | 'GUIDELINES_PAGE'
+  | 'IDEA_PPT_PAGE'
+  | 'SPOC_DIRECTORY'
+  | 'IMPLEMENTATION_TEAM'
+  | 'HERO_PULSE';
+
 export async function fetchSiteContent<T>(
-  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE' | 'SPOC_DIRECTORY' | 'IMPLEMENTATION_TEAM'
+  key: SiteContentKey
 ): Promise<{ found: boolean; content?: T; updatedAt?: string }> {
   return apiFetch<{ found: boolean; content?: T; updatedAt?: string }>(
     `/api/public/site-content?key=${key}`
@@ -641,8 +666,13 @@ export async function fetchSiteContent<T>(
 }
 
 export async function saveSiteContent(
-  key: 'GUIDELINES_PAGE' | 'IDEA_PPT_PAGE' | 'SPOC_DIRECTORY' | 'IMPLEMENTATION_TEAM',
-  content: GuidelinesPageContent | IdeaPptPageContent | SpocInfo[] | TeamMember[]
+  key: SiteContentKey,
+  content:
+    | GuidelinesPageContent
+    | IdeaPptPageContent
+    | SpocInfo[]
+    | TeamMember[]
+    | HeroPulseContent
 ): Promise<{ ok: boolean; updatedAt: string }> {
   return apiFetch<{ ok: boolean; updatedAt: string }>('/api/admin/site-content', {
     method: 'POST',

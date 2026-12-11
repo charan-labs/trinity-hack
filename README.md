@@ -10,7 +10,7 @@ Official registration, problem statement, team management, and RBAC administrati
 
 ## Tech Stack
 
-- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4, Lucide Icons
+- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4, Lucide Icons, SheetJS (`xlsx`)
 - **Backend:** Node.js HTTP server (TypeScript), custom HMAC-SHA256 session tokens, `scrypt` password hashing
 - **Database:** Turso (LibSQL over HTTP pipeline API)
 - **Hosting:** Firebase Hosting (Frontend) + Render (Backend)
@@ -59,11 +59,21 @@ Permissions are enforced on both the backend API and the Dashboard UI:
 | PPT & Guidelines | Full | Full | View | — |
 | Institute SPOCs | Full | Full | View | — |
 | Implementation Team | Full | Full | View | — |
+| Hackathon Pulse & Updates | Full | Full | View | — |
 | Co-ordinators | Full | Full | View | — |
 | RBAC (Role Assignment) | Full | — | — | — |
 | Security Audit Log | Full | — | — | — |
 
 Team Leaders sign in separately via `/api/auth/team-login` to access the **Student Dashboard** (roster management and PDF/PPTX project submission).
+
+---
+
+## Key Features
+
+- **Team Leader Registration**: Supports **Offline** and **Online** participation modes, Student / Other registration tracks, Aadhaar/ID-matched full name, `+91` mobile verification, and Confirm Portal Password validation.
+- **Problem Statements (Import & Export)**: Bulk import up to **300** problem statements from `.xls` / `.xlsx` workbooks with client & server validation and downloadable sample template, `.xlsx` export, bulk publish, A–Z / Z–A ID sorting, and configurable pagination (`10` / `20` / `50` / `100` per page).
+- **Live Landing Page Management**: Co-ordinators and Developers can update **Hackathon Pulse & Updates** (eyebrow, status badge, announcements, and live countdown), **Institute SPOCs**, **Implementation Team**, **Official Idea PPT**, and **Guidelines PDF** directly from the Dashboard.
+- **Security Hardening**: Configurable per-IP and per-account rate limiting with exponential backoff, strict input validation, magic-byte file upload verification, and immutable security audit logs.
 
 ---
 

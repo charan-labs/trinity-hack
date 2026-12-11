@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Edit3,
   Eye,
@@ -31,10 +32,11 @@ import {
   X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { IMPLEMENTATION_TEAM, SPOC_DIRECTORY } from '../data/hackathonData';
+import { DEFAULT_HERO_PULSE, IMPLEMENTATION_TEAM, SPOC_DIRECTORY } from '../data/hackathonData';
 import { SpocInfo, TeamMember } from '../types/hackathon';
 import { AutocompleteInput } from './AutocompleteInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { CustomDatePicker } from './CustomDatePicker';
 import { CustomSelect } from './CustomSelect';
 import { StudentDashboard } from './StudentDashboard';
 import {
@@ -65,6 +67,8 @@ import {
   fetchRegistrationOptions,
   fetchSiteContent,
   fetchTeams,
+  HeroPulseContent,
+  HeroPulseItem,
   InquiryRecord,
   OfficialIdeaPptInfo,
   ProblemStatementCategory,
@@ -90,6 +94,7 @@ type DashboardTab =
   | 'pptx'
   | 'spocs'
   | 'team'
+  | 'pulse'
   | 'inquiries'
   | 'admins'
   | 'audit';
@@ -235,6 +240,33 @@ export const DashboardPage: React.FC = () => {
       // Ignore if backend not restarted yet
     }
   }, []);
+
+  const [heroPulse, setHeroPulse] = useState<HeroPulseContent>(DEFAULT_HERO_PULSE);
+  const [pulseModalOpen, setPulseModalOpen] = useState(false);
+  const [editingPulseId, setEditingPulseId] = useState<string | null>(null);
+  const [pulseItemForm, setPulseItemForm] = useState<Omit<HeroPulseItem, 'id'>>({
+    date: '',
+    title: '',
+    tag: 'Update',
+    href: '#problems',
+  });
+  const [savingPulse, setSavingPulse] = useState(false);
+  const [pulseModalError, setPulseModalError] = useState<string | null>(null);
+
+  const loadHeroPulse = useCallback(async () => {
+    try {
+      const res = await fetchSiteContent<HeroPulseContent>('HERO_PULSE');
+      if (res.found && res.content) {
+        setHeroPulse({
+          ...DEFAULT_HERO_PULSE,
+          ...res.content,
+          items: Array.isArray(res.content.items) ? res.content.items : DEFAULT_HERO_PULSE.items,
+        });
+      }
+    } catch {
+      // Ignore if backend not restarted yet
+    }
+  }, []);
   const [deleteTarget, setDeleteTarget] = useState<{
     title: string;
     description: string;
@@ -358,6 +390,7 @@ export const DashboardPage: React.FC = () => {
           loadIdeaPptInfo(),
           loadSpocs(),
           loadImplTeam(),
+          loadHeroPulse(),
         ]);
         setAdminUsers(users);
         setInquiriesList(inquiries);
@@ -433,6 +466,7 @@ export const DashboardPage: React.FC = () => {
         activeTab === 'pptx' ||
         activeTab === 'spocs' ||
         activeTab === 'team' ||
+        activeTab === 'pulse' ||
         activeTab === 'inquiries') &&
       !canViewExtendedModules
     ) {
@@ -1033,6 +1067,10 @@ export const DashboardPage: React.FC = () => {
       title: 'Implementation Team',
       subtitle: 'Add, update, or delete Core Organizers & Technical Committee members on the landing page.',
     },
+    pulse: {
+      title: 'Hackathon Pulse & Updates',
+      subtitle: 'Manage the live announcements, status tags, and countdown displayed in the Hero section.',
+    },
     inquiries: {
       title: 'Contact Inquiries',
       subtitle: 'View and manage inquiries submitted via the "Send an Inquiry" form on the landing page.',
@@ -1291,6 +1329,120 @@ export const DashboardPage: React.FC = () => {
     </div>
   );
 
+  const handleSavePulseSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPulse(true);
+    setActionMsg(null);
+    setError(null);
+    try {
+      await saveSiteContent('HERO_PULSE', heroPulse);
+      setActionMsg('Hackathon Pulse & countdown settings saved to the landing page.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save Hackathon Pulse settings.');
+    } finally {
+      setSavingPulse(false);
+    }
+  };
+
+  const openAddPulseModal = () => {
+    setEditingPulseId(null);
+    setPulseItemForm({ date: '', title: '', tag: 'Update', href: '#problems' });
+    setPulseModalError(null);
+    setPulseModalOpen(true);
+  };
+
+  const openEditPulseModal = (item: HeroPulseItem) => {
+    setEditingPulseId(item.id);
+    setPulseItemForm({
+      date: item.date,
+      title: item.title,
+      tag: item.tag,
+      href: item.href || '#problems',
+    });
+    setPulseModalError(null);
+    setPulseModalOpen(true);
+  };
+
+  const handleSavePulseItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const date = pulseItemForm.date.trim();
+    const title = pulseItemForm.title.trim();
+    if (!date || !title) {
+      setPulseModalError('Date and Update Title are required.');
+      return;
+    }
+    setSavingPulse(true);
+    setPulseModalError(null);
+    setActionMsg(null);
+    setError(null);
+    try {
+      const nextItems =
+        editingPulseId !== null
+          ? heroPulse.items.map((it) =>
+              it.id === editingPulseId
+                ? { ...it, date, title, tag: pulseItemForm.tag, href: pulseItemForm.href?.trim() || '#problems' }
+                : it
+            )
+          : [
+              ...heroPulse.items,
+              {
+                id: `pulse-${Date.now()}`,
+                date,
+                title,
+                tag: pulseItemForm.tag,
+                href: pulseItemForm.href?.trim() || '#problems',
+              },
+            ];
+      const nextPulse: HeroPulseContent = { ...heroPulse, items: nextItems };
+      await saveSiteContent('HERO_PULSE', nextPulse);
+      setHeroPulse(nextPulse);
+      setPulseModalOpen(false);
+      setEditingPulseId(null);
+      setActionMsg(
+        editingPulseId !== null
+          ? 'Updated Hackathon Pulse announcement.'
+          : 'Added new Hackathon Pulse announcement.'
+      );
+    } catch (err) {
+      setPulseModalError(
+        err instanceof Error ? err.message : 'Unable to save announcement.'
+      );
+    } finally {
+      setSavingPulse(false);
+    }
+  };
+
+  const handleDeletePulseItem = (item: HeroPulseItem) => {
+    setDeleteTarget({
+      title: 'Delete Pulse Update',
+      description: `Remove "${item.title}" from the landing page Hackathon Pulse card?`,
+      onConfirm: async () => {
+        const nextPulse: HeroPulseContent = {
+          ...heroPulse,
+          items: heroPulse.items.filter((it) => it.id !== item.id),
+        };
+        await saveSiteContent('HERO_PULSE', nextPulse);
+        setHeroPulse(nextPulse);
+        setActionMsg(`Removed "${item.title}" from Hackathon Pulse.`);
+      },
+    });
+  };
+
+  const handleResetPulseDefaults = async () => {
+    setSavingPulse(true);
+    setActionMsg(null);
+    setError(null);
+    try {
+      await saveSiteContent('HERO_PULSE', DEFAULT_HERO_PULSE);
+      setHeroPulse(DEFAULT_HERO_PULSE);
+      setActionMsg('Restored default Hackathon Pulse & Updates.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reset Hackathon Pulse.');
+    } finally {
+      setSavingPulse(false);
+    }
+  };
+
   return (
     <div
       id="dashboard"
@@ -1452,6 +1604,24 @@ export const DashboardPage: React.FC = () => {
                   </span>
                   <span className="font-mono-code text-[10px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
                     {implTeamList.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pulse')}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                    activeTab === 'pulse'
+                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Clock className={`w-4 h-4 ${activeTab === 'pulse' ? 'text-[#E85D3F]' : ''}`} />
+                    Hackathon Pulse
+                  </span>
+                  <span className="font-mono-code text-[10px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                    {heroPulse.items.length}
                   </span>
                 </button>
 
@@ -3142,6 +3312,237 @@ export const DashboardPage: React.FC = () => {
               </div>
             );
           })()}
+
+          {/* TAB: HACKATHON PULSE & UPDATES */}
+          {activeTab === 'pulse' && canViewExtendedModules && (
+            <div className="space-y-6">
+              {/* Header & Countdown Configuration */}
+              <form
+                onSubmit={handleSavePulseSettings}
+                className="paper-card rounded-2xl p-6 space-y-5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EFE9DE]">
+                  <div>
+                    <h3 className="font-display font-bold text-lg text-[#171412]">
+                      Card Header &amp; Live Countdown
+                    </h3>
+                    <p className="text-xs text-[#635B52] mt-0.5">
+                      Controls the top eyebrow, heading, status badge, and countdown timer in the Hero card.
+                    </p>
+                  </div>
+                  {canManageTeams && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={savingPulse}
+                        onClick={() => void handleResetPulseDefaults()}
+                        className="px-3.5 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer disabled:opacity-50"
+                      >
+                        Reset Defaults
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingPulse}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {savingPulse ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                        Save Settings
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                      Top Eyebrow
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canManageTeams}
+                      value={heroPulse.eyebrow}
+                      onChange={(e) => setHeroPulse((p) => ({ ...p, eyebrow: e.target.value }))}
+                      placeholder="DEC 15, 2026 • PEDDAPALLI"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] disabled:opacity-70"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                      Card Heading
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canManageTeams}
+                      value={heroPulse.heading}
+                      onChange={(e) => setHeroPulse((p) => ({ ...p, heading: e.target.value }))}
+                      placeholder="Hackathon Pulse & Updates"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] disabled:opacity-70"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                      Status Badge
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canManageTeams}
+                      value={heroPulse.statusBadge}
+                      onChange={(e) => setHeroPulse((p) => ({ ...p, statusBadge: e.target.value }))}
+                      placeholder="Live"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] disabled:opacity-70"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                      Countdown Label
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canManageTeams}
+                      value={heroPulse.countdownLabel}
+                      onChange={(e) =>
+                        setHeroPulse((p) => ({ ...p, countdownLabel: e.target.value }))
+                      }
+                      placeholder="Inauguration & Problem Release in"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] disabled:opacity-70"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                      Target Date &amp; Time
+                    </label>
+                    <CustomDatePicker
+                      includeTime
+                      disabled={!canManageTeams}
+                      value={heroPulse.countdownTargetIso}
+                      placeholder="Select target date & time"
+                      onChange={(displayLabel, isoVal) => {
+                        if (!isoVal) return;
+                        setHeroPulse((p) => ({
+                          ...p,
+                          countdownTargetIso: isoVal,
+                          countdownDateLabel: displayLabel,
+                        }));
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                      Right Date Label
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canManageTeams}
+                      value={heroPulse.countdownDateLabel}
+                      onChange={(e) =>
+                        setHeroPulse((p) => ({ ...p, countdownDateLabel: e.target.value }))
+                      }
+                      placeholder="15 Dec 2026"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] disabled:opacity-70"
+                    />
+                  </div>
+                </div>
+              </form>
+
+              {/* Announcements List Table */}
+              <div className="paper-card rounded-2xl overflow-hidden shadow-xs">
+                <div className="p-4 sm:p-5 border-b border-[#EFE9DE] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="font-display font-bold text-base text-[#171412]">
+                      Pulse Announcements
+                    </h3>
+                    <span className="font-mono-code text-[11px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                      {heroPulse.items.length} items
+                    </span>
+                  </div>
+                  {canManageTeams && (
+                    <button
+                      type="button"
+                      onClick={openAddPulseModal}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Update
+                    </button>
+                  )}
+                </div>
+
+                {heroPulse.items.length === 0 ? (
+                  <div className="p-10 text-center text-sm text-[#635B52]">
+                    No pulse updates added yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-170">
+                      <thead>
+                        <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                          <th className="py-3.5 px-4 w-36">Date</th>
+                          <th className="py-3.5 px-4">Update Title</th>
+                          <th className="py-3.5 px-4 w-28">Tag</th>
+                          <th className="py-3.5 px-4 w-44">Link Section</th>
+                          {canManageTeams && <th className="py-3.5 px-4 w-32 text-right">Actions</th>}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE9DE] text-sm">
+                        {heroPulse.items.map((item) => (
+                          <tr key={item.id} className="hover:bg-[#FAF7F2] transition-colors">
+                            <td className="py-3.5 px-4 font-mono-code text-xs text-[#635B52] whitespace-nowrap">
+                              {item.date}
+                            </td>
+                            <td className="py-3.5 px-4 font-semibold text-[#171412]">
+                              {item.title}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-md font-mono-code text-[10px] font-semibold border ${
+                                  item.tag === 'Urgent'
+                                    ? 'bg-[#FCEEE9] text-[#B83B20] border-[#F3D2C9]'
+                                    : item.tag === 'New'
+                                    ? 'bg-[#E9F3EF] text-[#215747] border-[#CBE2D8]'
+                                    : item.tag === 'Deadline'
+                                    ? 'bg-[#FDF4E7] text-[#9A5212] border-[#F0D3B4]'
+                                    : 'bg-[#EBF0FA] text-[#1E4193] border-[#D4DFEE]'
+                                }`}
+                              >
+                                {item.tag}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono-code text-xs text-[#635B52]">
+                              {item.href || '#problems'}
+                            </td>
+                            {canManageTeams && (
+                              <td className="py-3.5 px-4 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditPulseModal(item)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeletePulseItem(item)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] hover:bg-[#F7DCD4] border border-[#F3D2C9] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* TAB: CONTACT INQUIRIES */}
           {activeTab === 'inquiries' && canViewExtendedModules && (() => {
@@ -4866,6 +5267,138 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Add / Edit Hackathon Pulse Update Modal */}
+      {pulseModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#171412]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !savingPulse && setPulseModalOpen(false)}
+        >
+          <div
+            className="bg-[#FFFDF9] text-[#171412] rounded-3xl max-w-lg w-full overflow-visible border border-[#DFD7C8] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 px-6 py-4 rounded-t-3xl border-b border-[#EFE9DE] bg-[#FAF7F2]/60">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                  <Clock className="w-5 h-5 text-[#E85D3F]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#171412] leading-tight">
+                    {editingPulseId !== null ? 'Update Pulse Item' : 'Add Pulse Update'}
+                  </h2>
+                  <p className="text-xs text-[#635B52] mt-0.5">
+                    Changes sync live to the Hero Hackathon Pulse card.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingPulse}
+                onClick={() => setPulseModalOpen(false)}
+                className="p-2 rounded-xl text-[#8C8275] hover:text-[#171412] hover:bg-[#EFE9DE]/70 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePulseItem} className="p-6 space-y-4">
+              {pulseModalError && (
+                <div className="rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] px-3.5 py-2.5 text-xs font-semibold text-[#B83B20]">
+                  {pulseModalError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Date *
+                  </label>
+                  <CustomDatePicker
+                    value={pulseItemForm.date}
+                    placeholder="Select date"
+                    onChange={(displayLabel) =>
+                      setPulseItemForm((f) => ({ ...f, date: displayLabel }))
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                    Badge Tag *
+                  </label>
+                  <CustomSelect
+                    value={pulseItemForm.tag}
+                    onChange={(val) =>
+                      setPulseItemForm((f) => ({
+                        ...f,
+                        tag: val as HeroPulseItem['tag'],
+                      }))
+                    }
+                    options={[
+                      { value: 'Urgent', label: 'Urgent' },
+                      { value: 'New', label: 'New' },
+                      { value: 'Update', label: 'Update' },
+                      { value: 'Deadline', label: 'Deadline' },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Announcement Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={pulseItemForm.title}
+                  onChange={(e) => setPulseItemForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Inauguration & Problem Statement Release"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#635B52] mb-1">
+                  Target Section Link
+                </label>
+                <CustomSelect
+                  value={pulseItemForm.href || '#problems'}
+                  onChange={(val) => setPulseItemForm((f) => ({ ...f, href: val }))}
+                  options={[
+                    { value: '#problems', label: 'Problem Statements (#problems)' },
+                    { value: '#guidelines-institutes', label: 'Guidelines (#guidelines-institutes)' },
+                    { value: '#process-flow', label: 'Process Flow (#process-flow)' },
+                    { value: '#implementation', label: 'Implementation (#implementation)' },
+                    { value: '#register', label: 'Team Registration (#register)' },
+                  ]}
+                />
+              </div>
+
+              <div className="pt-2 border-t border-[#EFE9DE] flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={savingPulse}
+                  onClick={() => setPulseModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#DFD7C8] bg-[#FFFDF9] text-xs font-semibold text-[#171412] hover:bg-[#F4EFE6] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPulse}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {savingPulse ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  {editingPulseId !== null ? 'Save Changes' : 'Add Update'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
         title={deleteTarget?.title || 'Confirm Delete'}
