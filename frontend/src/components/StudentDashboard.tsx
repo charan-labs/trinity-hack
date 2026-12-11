@@ -316,9 +316,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               HACK
             </span>
           </a>
-          <span className="font-mono-code text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
-            Student
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-mono-code text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
+              Student
+            </span>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[11px] font-semibold text-[#B83B20] cursor-pointer"
+            >
+              <LogOut className="w-3 h-3" />
+              Logout
+            </button>
+          </div>
         </div>
 
         <div className="px-4 py-3 lg:p-4 lg:flex-1 lg:overflow-y-auto space-y-2">
