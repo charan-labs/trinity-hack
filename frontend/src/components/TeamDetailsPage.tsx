@@ -120,38 +120,42 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
   return (
     <div className="min-h-screen bg-[#F9F6F0] text-[#171412]">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md border-b border-[#E4DDD0]">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 min-h-14 sm:h-16 py-2 sm:py-0 flex items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
             <a
               href="#dashboard"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] shrink-0 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] shrink-0 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Dashboard
+              <span className="sm:hidden">Back</span>
+              <span className="hidden sm:inline">Back to Dashboard</span>
             </a>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-lg sm:text-xl font-bold text-[#171412] truncate">
-                  {data?.team.teamName || 'Team Details'}
-                </h1>
-                <span className="font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-0.5 rounded-full shrink-0">
-                  {teamId}
-                </span>
-              </div>
-            </div>
+
+            <div className="h-5 w-px bg-[#E4DDD0] sm:hidden shrink-0" />
+
+            <h1 className="font-display text-base sm:text-xl font-bold text-[#171412] truncate">
+              {data?.team.teamName || 'Team Details'}
+            </h1>
           </div>
 
-          {data?.submission?.hasPdf && pdfUrl && (
-            <a
-              href={pdfUrl}
-              download={data.submission.pdfFilename || `${teamId}.pdf`}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold shrink-0 transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download PDF
-            </a>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-full whitespace-nowrap">
+              {teamId}
+            </span>
+
+            {data?.submission?.hasPdf && pdfUrl && (
+              <a
+                href={pdfUrl}
+                download={data.submission.pdfFilename || `${teamId}.pdf`}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold shrink-0 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="sm:hidden">PDF</span>
+                <span className="hidden sm:inline">Download PDF</span>
+              </a>
+            )}
+          </div>
         </div>
       </header>
 

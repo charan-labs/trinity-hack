@@ -2105,19 +2105,29 @@ export const DashboardPage: React.FC = () => {
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="font-mono-code text-[#171412]">+91 {team.mobileNumber}</div>
-                            <a
-                              href={`mailto:${team.gmail}`}
-                              className="text-[#2B59C3] hover:underline block truncate"
-                            >
-                              {team.gmail}
-                            </a>
-                          </div>
+                        <div className="space-y-1 text-xs pt-0.5">
+                          <div className="font-mono-code text-[#171412]">+91 {team.mobileNumber}</div>
+                          <a
+                            href={`mailto:${team.gmail}`}
+                            className="text-[#2B59C3] hover:underline block truncate"
+                          >
+                            {team.gmail}
+                          </a>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-[#EFE9DE]/80 flex items-center justify-between gap-2">
+                          <span className="font-mono-code text-[11px] text-[#8C8275]">
+                            {team.createdAt
+                              ? new Date(team.createdAt).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })
+                              : 'Registered'}
+                          </span>
                           <a
                             href={`#team-details/${encodeURIComponent(team.teamId)}`}
-                            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                           >
                             View Details &rarr;
                           </a>
