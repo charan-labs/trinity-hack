@@ -1849,8 +1849,8 @@ export const DashboardPage: React.FC = () => {
               )}
             </button>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-xl sm:text-2xl font-bold text-[#171412] tracking-tight leading-none whitespace-nowrap">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-lg sm:text-2xl font-bold text-[#171412] tracking-tight leading-tight">
                   {tabTitles[activeTab].title}
                 </h1>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747] font-mono-code text-[10px] font-semibold whitespace-nowrap shrink-0">
@@ -2062,9 +2062,9 @@ export const DashboardPage: React.FC = () => {
               ) : (
                 <div className="paper-card rounded-2xl overflow-hidden shadow-xs">
                   {/* Mobile Card List */}
-                  <div className="md:hidden divide-y divide-[#EFE9DE]">
+                  <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
                     {filteredTeams.map((team, idx) => (
-                      <div key={team.teamId} className="p-4 space-y-3">
+                      <div key={team.teamId} className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs p-4 space-y-3">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <span className="font-mono-code text-[11px] font-semibold text-[#8C8275]">
@@ -2399,9 +2399,9 @@ export const DashboardPage: React.FC = () => {
                   <>
                     {renderPsPaginationBar('top')}
                     {/* Mobile Card List */}
-                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                    <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
                       {canManageTeams && (
-                        <div className="px-4 py-2.5 bg-[#F4EFE6] border-b border-[#E4DDD0] flex items-center justify-between text-xs font-semibold text-[#635B52]">
+                        <div className="px-3.5 py-2.5 rounded-xl bg-[#F4EFE6] border border-[#E4DDD0] flex items-center justify-between text-xs font-semibold text-[#635B52]">
                           <label className="inline-flex items-center gap-2 cursor-pointer">
                             <input
                               type="checkbox"
@@ -2422,8 +2422,10 @@ export const DashboardPage: React.FC = () => {
                       {psItems.map((ps) => (
                         <div
                           key={ps.id}
-                          className={`p-4 space-y-2.5 ${
-                            selectedPsIds.includes(ps.id) ? 'bg-[#FCEEE9]/35' : ''
+                          className={`rounded-2xl border p-4 space-y-2.5 shadow-2xs transition-colors ${
+                            selectedPsIds.includes(ps.id)
+                              ? 'bg-[#FCEEE9]/45 border-[#E85D3F]/50'
+                              : 'bg-[#FFFDF9] border-[#E4DDD0]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -2458,27 +2460,31 @@ export const DashboardPage: React.FC = () => {
                             <div className="font-display font-bold text-sm text-[#171412] leading-snug">
                               {ps.title}
                             </div>
-                            <div className="text-[11px] text-[#635B52] mt-1">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#635B52] mt-1.5">
                               <span className="font-semibold text-[#2A6F5B]">{ps.domain}</span>
-                              {' • '}
-                              {ps.category}
+                              <span>&bull;</span>
+                              <span className="px-2 py-0.5 rounded-md bg-[#F4EFE6] border border-[#E4DDD0] text-[#171412] font-medium text-[10px]">
+                                {ps.category}
+                              </span>
                             </div>
-                            <div className="text-[11px] text-[#8C8275] mt-0.5 truncate">
-                              {ps.organization}
-                            </div>
+                            {ps.organization && (
+                              <div className="text-[11px] text-[#8C8275] mt-1 leading-snug">
+                                {ps.organization}
+                              </div>
+                            )}
                           </div>
 
-                          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setViewingPs(ps)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[11px] font-semibold text-[#171412] cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              View
-                            </button>
-                            {canManageTeams && (
-                              <>
+                          <div className="pt-2.5 border-t border-[#EFE9DE]/80 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setViewingPs(ps)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-[11px] font-semibold text-[#171412] cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </button>
+                              {canManageTeams && (
                                 <button
                                   type="button"
                                   onClick={() => void handleTogglePsStatus(ps)}
@@ -2490,10 +2496,14 @@ export const DashboardPage: React.FC = () => {
                                 >
                                   {ps.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
                                 </button>
+                              )}
+                            </div>
+                            {canManageTeams && (
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => openEditPsModal(ps)}
-                                  className="p-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] cursor-pointer"
+                                  className="p-1.5 rounded-lg bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-[#171412] cursor-pointer"
                                   title="Edit"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
@@ -2502,7 +2512,7 @@ export const DashboardPage: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => void handleTogglePsStatus(ps, 'ARCHIVED')}
-                                    className="p-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[#635B52] cursor-pointer"
+                                    className="p-1.5 rounded-lg bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-[#635B52] cursor-pointer"
                                     title="Archive"
                                   >
                                     <Archive className="w-3.5 h-3.5" />
@@ -2511,12 +2521,12 @@ export const DashboardPage: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => void handleDeletePs(ps)}
-                                  className="p-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] cursor-pointer"
+                                  className="p-1.5 rounded-lg bg-[#FCEEE9] hover:bg-[#F7DCD4] border border-[#F3D2C9] text-[#B83B20] cursor-pointer"
                                   title="Delete"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              </>
+                              </div>
                             )}
                           </div>
                         </div>
@@ -3321,9 +3331,9 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   ) : (
                     <>
-                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                    <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
                       {filteredSpocs.map((spoc) => (
-                        <div key={spoc.id} className="p-4 space-y-2.5">
+                        <div key={spoc.id} className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs p-4 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="font-display font-bold text-sm text-[#171412]">
@@ -3548,9 +3558,9 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   ) : (
                     <>
-                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                    <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
                       {filteredTeam.map((member, idx) => (
-                        <div key={member.id} className="p-4 space-y-2.5">
+                        <div key={member.id} className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs p-4 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
@@ -3884,9 +3894,9 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 ) : (
                   <>
-                  <div className="md:hidden divide-y divide-[#EFE9DE]">
+                  <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
                     {heroPulse.items.map((item) => (
-                      <div key={item.id} className="p-4 space-y-2.5">
+                      <div key={item.id} className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs p-4 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono-code text-xs text-[#635B52]">{item.date}</span>
                           <span
@@ -4107,9 +4117,9 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   ) : (
                     <>
-                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                    <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
                       {filteredInquiries.map((inq) => (
-                        <div key={inq.id} className="p-4 space-y-2.5">
+                        <div key={inq.id} className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs p-4 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2 py-0.5 rounded-md">
                               {inq.ticketId}
@@ -4367,14 +4377,14 @@ export const DashboardPage: React.FC = () => {
                   </div>
 
                   {/* Mobile Cards for Authorized Accounts */}
-                  <div className="md:hidden divide-y divide-[#EFE9DE]">
+                  <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
                     {filteredAdmins.length === 0 ? (
                       <div className="py-10 px-5 text-center text-xs text-[#8C8275]">
                         No accounts match "{adminSearch}".
                       </div>
                     ) : (
                       filteredAdmins.map((u) => (
-                        <div key={u.id} className="p-4 space-y-2.5">
+                        <div key={u.id} className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs p-4 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="font-bold text-sm text-[#171412] truncate">{u.name}</div>
@@ -4604,9 +4614,9 @@ export const DashboardPage: React.FC = () => {
           {/* TAB 3: AUDIT LOGS */}
           {activeTab === 'audit' && isDeveloper && (
             <div className="paper-card rounded-2xl overflow-hidden flex flex-col min-h-0 flex-1 max-h-[72vh] lg:max-h-none">
-              <div className="md:hidden overflow-y-auto no-scrollbar divide-y divide-[#EFE9DE] flex-1">
+              <div className="md:hidden overflow-y-auto no-scrollbar bg-[#F9F6F0]/70 p-3 space-y-2.5 flex-1">
                 {auditLogs.map((log) => (
-                  <div key={log.id} className="p-3.5 space-y-1.5 text-xs">
+                  <div key={log.id} className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] shadow-2xs p-3.5 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono-code font-bold text-[#B83B20] text-[11px] truncate">
                         {log.action}
