@@ -1779,7 +1779,7 @@ export const DashboardPage: React.FC = () => {
       {/* Main Workspace Canvas */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Top Workspace Action Bar (aligned with sidebar brand header) */}
-        <div className="bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0] px-5 sm:px-6 py-3.5 lg:min-h-19 flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 shrink-0">
+        <div className="bg-[#FFFDF9]/90 backdrop-blur-md border-b border-[#E4DDD0] px-4 sm:px-6 py-3 sm:py-3.5 lg:min-h-19 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="font-display text-xl sm:text-2xl font-bold text-[#171412] tracking-tight leading-none whitespace-nowrap">
@@ -1815,7 +1815,7 @@ export const DashboardPage: React.FC = () => {
                 type="button"
                 onClick={handleExportCsv}
                 disabled={filteredTeams.length === 0}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] cursor-pointer disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors"
               >
                 <Download className="w-3.5 h-3.5 text-[#2A6F5B]" />
                 Export CSV
@@ -1879,7 +1879,7 @@ export const DashboardPage: React.FC = () => {
         {/* Workspace Content */}
         <div
           ref={workspaceContentRef}
-          className={`p-5 sm:p-8 space-y-6 flex-1 min-w-0 min-h-0 ${
+          className={`p-4 sm:p-8 space-y-4 sm:space-y-6 flex-1 min-w-0 min-h-0 ${
             activeTab === 'audit' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto no-scrollbar'
           }`}
         >
@@ -1905,7 +1905,7 @@ export const DashboardPage: React.FC = () => {
           {/* TAB 1: REGISTERED TEAMS */}
           {activeTab === 'teams' && (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+              <div className="grid grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5">
                 {[
                   { label: 'Total Teams', value: stats.total, accent: 'bg-[#171412]', text: 'text-[#171412]' },
                   { label: 'Offline Mode', value: stats.offline, accent: 'bg-[#2A6F5B]', text: 'text-[#2A6F5B]' },
@@ -1914,19 +1914,19 @@ export const DashboardPage: React.FC = () => {
                   { label: 'Female Leaders', value: stats.female, accent: 'bg-[#E85D3F]', text: 'text-[#E85D3F]' },
                   { label: 'Other', value: stats.other, accent: 'bg-[#635B52]', text: 'text-[#635B52]' },
                 ].map((k) => (
-                  <div key={k.label} className="paper-card rounded-2xl p-4 flex items-center justify-between">
-                    <div>
-                      <div className="text-[11px] font-semibold text-[#635B52]">{k.label}</div>
-                      <div className={`font-display text-2xl font-bold mt-1 ${k.text}`}>
+                  <div key={k.label} className="paper-card rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-1.5">
+                    <div className="min-w-0">
+                      <div className="text-[10px] sm:text-[11px] font-semibold text-[#635B52] truncate">{k.label}</div>
+                      <div className={`font-display text-xl sm:text-2xl font-bold mt-0.5 sm:mt-1 ${k.text}`}>
                         {k.value}
                       </div>
                     </div>
-                    <span className={`w-2.5 h-2.5 rounded-full ${k.accent}`} />
+                    <span className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0 ${k.accent}`} />
                   </div>
                 ))}
               </div>
 
-              <div className="paper-card rounded-2xl p-3.5 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center">
+              <div className="paper-card rounded-2xl p-3 sm:p-3.5 flex flex-col lg:flex-row gap-2.5 sm:gap-3 items-stretch lg:items-center">
                 <div className="relative flex-1">
                   <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -1938,14 +1938,14 @@ export const DashboardPage: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <div className="flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0">
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
                     {(['All', 'Offline', 'Online'] as const).map((m) => (
                       <button
                         key={m}
                         type="button"
                         onClick={() => setModeFilter(m)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
                           modeFilter === m
                             ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
                             : 'text-[#635B52] hover:text-[#171412]'
@@ -1956,13 +1956,13 @@ export const DashboardPage: React.FC = () => {
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                  <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
                     {(['All', 'Male', 'Female', 'Other'] as const).map((g) => (
                       <button
                         key={g}
                         type="button"
                         onClick={() => setGenderFilter(g)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
                           genderFilter === g
                             ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
                             : 'text-[#635B52] hover:text-[#171412]'
@@ -1992,7 +1992,67 @@ export const DashboardPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="paper-card rounded-2xl overflow-hidden shadow-xs">
-                  <div className="overflow-x-auto">
+                  {/* Mobile Card List */}
+                  <div className="md:hidden divide-y divide-[#EFE9DE]">
+                    {filteredTeams.map((team, idx) => (
+                      <div key={team.teamId} className="p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono-code text-[11px] font-semibold text-[#8C8275]">
+                              #{String(idx + 1).padStart(2, '0')}
+                            </span>
+                            <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-0.5 rounded-md border border-[#F3D2C9] whitespace-nowrap">
+                              {team.teamId}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                team.participationMode === 'Online'
+                                  ? 'bg-[#EBF0FA] border-[#D4DFEE] text-[#1E4193]'
+                                  : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                              }`}
+                            >
+                              {team.participationMode || 'Offline'}
+                            </span>
+                            <span className="font-mono-code text-[10px] font-semibold text-[#635B52] bg-[#F4EFE6] border border-[#E4DDD0] px-2 py-0.5 rounded-full">
+                              {team.gender}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="font-display font-bold text-base text-[#171412]">
+                            {team.teamName}
+                          </div>
+                          <div className="text-xs font-medium text-[#635B52] mt-0.5">
+                            Leader: <strong className="text-[#171412]">{team.fullName}</strong>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="font-mono-code text-[#171412]">+91 {team.mobileNumber}</div>
+                            <a
+                              href={`mailto:${team.gmail}`}
+                              className="text-[#2B59C3] hover:underline block truncate"
+                            >
+                              {team.gmail}
+                            </a>
+                          </div>
+                          <a
+                            href={`#team-details/${encodeURIComponent(team.teamId)}`}
+                            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                          >
+                            View Details &rarr;
+                          </a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse min-w-205">
                       <thead>
                         <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
