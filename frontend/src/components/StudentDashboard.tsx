@@ -77,6 +77,8 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   // Project submission state
   const [publishedProblems, setPublishedProblems] = useState<ProblemStatementRecord[]>([]);
+  const [psIdInput, setPsIdInput] = useState('');
+  const [psLookupError, setPsLookupError] = useState<string | null>(null);
   const [psSearchQuery, setPsSearchQuery] = useState('');
   const [selectedPsId, setSelectedPsId] = useState('');
   const [proposedSolution, setProposedSolution] = useState('');
@@ -115,6 +117,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
       if (profile.submission) {
         setSelectedPsId(profile.submission.psId);
+        setPsIdInput(profile.submission.psId);
         setProposedSolution(profile.submission.proposedSolution);
       }
     } catch (err) {
@@ -161,6 +164,34 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     () => publishedProblems.find((ps) => ps.psId === selectedPsId) ?? null,
     [publishedProblems, selectedPsId]
   );
+
+  const handleSelectByPsId = () => {
+    const raw = psIdInput.trim();
+    if (!raw) {
+      setPsLookupError('Please enter a Problem Statement ID.');
+      return;
+    }
+    const normalized = raw.toUpperCase();
+    const numericOnly = /^\d+$/.test(raw) ? raw.padStart(3, '0') : null;
+    const match =
+      publishedProblems.find((ps) => ps.psId.toUpperCase() === normalized) ??
+      (numericOnly
+        ? publishedProblems.find(
+            (ps) =>
+              ps.psId.toUpperCase().endsWith(`-${numericOnly}`) ||
+              ps.psId.toUpperCase().endsWith(`-${raw}`)
+          )
+        : undefined);
+
+    if (!match) {
+      setPsLookupError(`No published Problem Statement found for "${raw}".`);
+      return;
+    }
+
+    setSelectedPsId(match.psId);
+    setPsIdInput(match.psId);
+    setPsLookupError(null);
+  };
 
   const openAddMember = () => {
     setEditingMember(null);
@@ -706,7 +737,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                                 Select Problem Statement *
                               </h2>
                               <p className="text-xs text-[#635B52]">
-                                Search and choose one published challenge.
+                                Enter your PS ID directly or search and choose a published challenge.
                               </p>
                             </div>
                           </div>
@@ -717,13 +748,88 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           )}
                         </div>
 
+                        {/* Quick Select by PS ID */}
+                        <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5 space-y-2">
+                          <label
+                            htmlFor="ps-id-quick-input"
+                            className="block font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]"
+                          >
+                            Enter PS ID
+                          </label>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              id="ps-id-quick-input"
+                              type="text"
+                              value={psIdInput}
+                              onChange={(e) => {
+                                setPsIdInput(e.target.value.toUpperCase());
+                                if (psLookupError) setPsLookupError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSelectByPsId();
+                                }
+                              }}
+                              placeholder="e.g. TH2K26-PS-265 or 265"
+                              className="flex-1 px-3.5 py-2 text-sm font-mono-code rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleSelectByPsId}
+                              className="px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors shrink-0 cursor-pointer"
+                            >
+                              Select Statement
+                            </button>
+                          </div>
+                          {psLookupError && (
+                            <p className="text-xs font-medium text-[#B83B20]">{psLookupError}</p>
+                          )}
+                        </div>
+
+                        {/* Currently Selected Statement Preview */}
+                        {selectedProblemObj && (
+                          <div className="rounded-xl bg-[#FCEEE9]/55 border border-[#E85D3F] ring-2 ring-[#E85D3F]/15 p-3.5 flex items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono-code text-[11px] font-bold text-[#B83B20]">
+                                  {selectedProblemObj.psId}
+                                </span>
+                                <span className="text-[11px] font-semibold text-[#2A6F5B]">
+                                  {selectedProblemObj.domain}
+                                </span>
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
+                                  {selectedProblemObj.category}
+                                </span>
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747]">
+                                  Selected
+                                </span>
+                              </div>
+                              <div className="font-semibold text-sm text-[#171412] leading-snug">
+                                {selectedProblemObj.title}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedPsId('');
+                                setPsIdInput('');
+                                setPsLookupError(null);
+                              }}
+                              className="text-[11px] font-semibold text-[#635B52] hover:text-[#B83B20] px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] shrink-0 cursor-pointer"
+                            >
+                              Change
+                            </button>
+                          </div>
+                        )}
+
                         <div className="relative">
                           <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
                           <input
                             type="text"
                             value={psSearchQuery}
                             onChange={(e) => setPsSearchQuery(e.target.value)}
-                            placeholder="Search published Problem Statements by ID, title, or domain..."
+                            placeholder="Or browse & search by ID, title, or domain..."
                             className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
                           />
                         </div>
@@ -745,7 +851,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                                 <button
                                   key={ps.id}
                                   type="button"
-                                  onClick={() => setSelectedPsId(ps.psId)}
+                                  onClick={() => {
+                                    setSelectedPsId(ps.psId);
+                                    setPsIdInput(ps.psId);
+                                    setPsLookupError(null);
+                                  }}
                                   className={`w-full text-left rounded-xl p-3.5 border transition-all cursor-pointer flex items-start justify-between gap-3 ${
                                     isSelected
                                       ? 'bg-[#FCEEE9]/60 border-[#E85D3F] ring-2 ring-[#E85D3F]/15'
