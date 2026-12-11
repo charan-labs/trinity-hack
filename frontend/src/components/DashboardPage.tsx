@@ -1498,7 +1498,10 @@ export const DashboardPage: React.FC = () => {
           <div className="hidden lg:block px-2.5 pt-1 font-mono-code text-[10px] font-bold uppercase tracking-widest text-[#8C8275]">
             Workspace
           </div>
-          <nav className="flex lg:flex-col gap-1 overflow-x-auto no-scrollbar" aria-label="Dashboard Navigation">
+          <nav
+            className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-col gap-1.5 lg:gap-1 [&>button]:px-2.5 [&>button]:py-2 [&>button]:text-[11px] lg:[&>button]:px-3.5 lg:[&>button]:py-2.5 lg:[&>button]:text-xs [&>button]:text-left"
+            aria-label="Dashboard Navigation"
+          >
             <button
               type="button"
               onClick={() => setActiveTab('teams')}
@@ -2329,7 +2332,133 @@ export const DashboardPage: React.FC = () => {
                 ) : (
                   <>
                     {renderPsPaginationBar('top')}
-                    <div className="overflow-x-auto">
+                    {/* Mobile Card List */}
+                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                      {canManageTeams && (
+                        <div className="px-4 py-2.5 bg-[#F4EFE6] border-b border-[#E4DDD0] flex items-center justify-between text-xs font-semibold text-[#635B52]">
+                          <label className="inline-flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={allVisibleSelected}
+                              onChange={handleToggleSelectAll}
+                              aria-label="Select all problem statements"
+                              className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
+                            />
+                            <span>Select All ({psItems.length})</span>
+                          </label>
+                          {selectedPsIds.length > 0 && (
+                            <span className="font-mono-code text-[11px] text-[#B83B20]">
+                              {selectedPsIds.length} selected
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {psItems.map((ps) => (
+                        <div
+                          key={ps.id}
+                          className={`p-4 space-y-2.5 ${
+                            selectedPsIds.includes(ps.id) ? 'bg-[#FCEEE9]/35' : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {canManageTeams && (
+                                <input
+                                  type="checkbox"
+                                  checked={selectedPsIds.includes(ps.id)}
+                                  onChange={() => handleToggleSelectOne(ps.id)}
+                                  aria-label={`Select ${ps.psId}`}
+                                  className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer shrink-0"
+                                />
+                              )}
+                              <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-0.5 rounded-md whitespace-nowrap">
+                                {ps.psId}
+                              </span>
+                            </div>
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full font-mono-code text-[10px] font-bold border shrink-0 ${
+                                ps.status === 'PUBLISHED'
+                                  ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  : ps.status === 'ARCHIVED'
+                                  ? 'bg-[#EFE9DE] border-[#DFD7C8] text-[#635B52]'
+                                  : 'bg-[#FDF4E7] border-[#F0D3B4] text-[#9A5212]'
+                              }`}
+                            >
+                              {ps.status}
+                            </span>
+                          </div>
+
+                          <div>
+                            <div className="font-display font-bold text-sm text-[#171412] leading-snug">
+                              {ps.title}
+                            </div>
+                            <div className="text-[11px] text-[#635B52] mt-1">
+                              <span className="font-semibold text-[#2A6F5B]">{ps.domain}</span>
+                              {' • '}
+                              {ps.category}
+                            </div>
+                            <div className="text-[11px] text-[#8C8275] mt-0.5 truncate">
+                              {ps.organization}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingPs(ps)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[11px] font-semibold text-[#171412] cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              View
+                            </button>
+                            {canManageTeams && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleTogglePsStatus(ps)}
+                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                    ps.status === 'PUBLISHED'
+                                      ? 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
+                                      : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  }`}
+                                >
+                                  {ps.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditPsModal(ps)}
+                                  className="p-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] cursor-pointer"
+                                  title="Edit"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                {ps.status !== 'ARCHIVED' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleTogglePsStatus(ps, 'ARCHIVED')}
+                                    className="p-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[#635B52] cursor-pointer"
+                                    title="Archive"
+                                  >
+                                    <Archive className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeletePs(ps)}
+                                  className="p-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] cursor-pointer"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Desktop Table */}
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse min-w-210">
                         <thead>
                           <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
@@ -3125,7 +3254,66 @@ export const DashboardPage: React.FC = () => {
                       No Institute SPOCs or Nodal Coordinators match your filter.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
+                    <>
+                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                      {filteredSpocs.map((spoc) => (
+                        <div key={spoc.id} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-display font-bold text-sm text-[#171412]">
+                                {spoc.name}
+                              </div>
+                              <div className="text-xs font-semibold text-[#B83B20] mt-0.5">
+                                {spoc.designation}
+                              </div>
+                            </div>
+                            {spoc.sihCode && (
+                              <span className="font-mono-code text-[10px] font-bold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2 py-0.5 rounded-md shrink-0">
+                                {spoc.sihCode}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[#635B52] space-y-0.5">
+                            {spoc.department && <div className="font-medium text-[#171412]">{spoc.department}</div>}
+                            <div className="text-[#2B59C3] truncate">{spoc.email}</div>
+                            <div className="font-mono-code text-[#171412]">{spoc.phone}</div>
+                          </div>
+                          {canManageTeams && (
+                            <div className="flex items-center justify-end gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleEditSpoc(spoc)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    title: `Delete "${spoc.name}"?`,
+                                    description:
+                                      'This will remove this SPOC / Nodal Coordinator from the landing page directory.',
+                                    onConfirm: async () => {
+                                      const nextList = spocList.filter((item) => item.id !== spoc.id);
+                                      await saveSiteContent('SPOC_DIRECTORY', nextList);
+                                      setSpocList(nextList);
+                                      setActionMsg(`Removed "${spoc.name}" from Institute SPOCs.`);
+                                    },
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="bg-[#FAF7F2] border-b border-[#EFE9DE] font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275]">
@@ -3228,6 +3416,7 @@ export const DashboardPage: React.FC = () => {
                         </tbody>
                       </table>
                     </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -3292,7 +3481,71 @@ export const DashboardPage: React.FC = () => {
                       No Implementation Team members match your filter.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
+                    <>
+                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                      {filteredTeam.map((member, idx) => (
+                        <div key={member.id} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono-code text-[11px] text-[#8C8275]">
+                                  #{String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <span className="font-display font-bold text-sm text-[#171412]">
+                                  {member.name}
+                                </span>
+                              </div>
+                              <div className="text-xs font-semibold text-[#B83B20] mt-0.5">
+                                {member.role}
+                              </div>
+                            </div>
+                            <span className="font-mono-code text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52] shrink-0">
+                              {member.category}
+                            </span>
+                          </div>
+                          <div className="text-xs text-[#635B52] space-y-0.5">
+                            <div className="text-[#2B59C3] truncate">{member.email}</div>
+                            {member.phone && (
+                              <div className="font-mono-code text-[#2A6F5B]">{member.phone}</div>
+                            )}
+                            {member.designation && <div>{member.designation}</div>}
+                          </div>
+                          {canManageTeams && (
+                            <div className="flex items-center justify-end gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleEditImplTeam(member)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    title: `Delete "${member.name}"?`,
+                                    description:
+                                      'This will remove this member from the Implementation Team on the landing page.',
+                                    onConfirm: async () => {
+                                      const nextList = implTeamList.filter((item) => item.id !== member.id);
+                                      await saveSiteContent('IMPLEMENTATION_TEAM', nextList);
+                                      setImplTeamList(nextList);
+                                      setActionMsg(`Removed "${member.name}" from Implementation Team.`);
+                                    },
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="bg-[#FAF7F2] border-b border-[#EFE9DE] font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275]">
@@ -3395,6 +3648,7 @@ export const DashboardPage: React.FC = () => {
                         </tbody>
                       </table>
                     </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -3563,7 +3817,57 @@ export const DashboardPage: React.FC = () => {
                     No pulse updates added yet.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <>
+                  <div className="md:hidden divide-y divide-[#EFE9DE]">
+                    {heroPulse.items.map((item) => (
+                      <div key={item.id} className="p-4 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-code text-xs text-[#635B52]">{item.date}</span>
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-md font-mono-code text-[10px] font-semibold border ${
+                              item.tag === 'Urgent'
+                                ? 'bg-[#FCEEE9] text-[#B83B20] border-[#F3D2C9]'
+                                : item.tag === 'New'
+                                ? 'bg-[#E9F3EF] text-[#215747] border-[#CBE2D8]'
+                                : item.tag === 'Deadline'
+                                ? 'bg-[#FDF4E7] text-[#9A5212] border-[#F0D3B4]'
+                                : 'bg-[#EBF0FA] text-[#1E4193] border-[#D4DFEE]'
+                            }`}
+                          >
+                            {item.tag}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-sm text-[#171412] leading-snug">
+                          {item.title}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="font-mono-code text-[11px] text-[#8C8275]">
+                            {item.href || '#problems'}
+                          </span>
+                          {canManageTeams && (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditPulseModal(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePulseItem(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse min-w-170">
                       <thead>
                         <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
@@ -3627,6 +3931,7 @@ export const DashboardPage: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
+                  </>
                 )}
               </div>
             </div>
@@ -3735,7 +4040,47 @@ export const DashboardPage: React.FC = () => {
                       No inquiries submitted yet.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
+                    <>
+                    <div className="md:hidden divide-y divide-[#EFE9DE]">
+                      {filteredInquiries.map((inq) => (
+                        <div key={inq.id} className="p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2 py-0.5 rounded-md">
+                              {inq.ticketId}
+                            </span>
+                            <span
+                              className={`font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                inq.status === 'RESOLVED'
+                                  ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                              }`}
+                            >
+                              {inq.status}
+                            </span>
+                          </div>
+                          <div>
+                            <div className="font-display font-bold text-sm text-[#171412]">{inq.name}</div>
+                            <div className="text-xs font-semibold text-[#635B52]">{inq.topic}</div>
+                            <div className="text-[11px] text-[#2B59C3] truncate">{inq.email}</div>
+                          </div>
+                          <p className="text-xs text-[#635B52] line-clamp-2">{inq.message}</p>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <span className="font-mono-code text-[11px] text-[#8C8275]">
+                              {new Date(inq.createdAt).toLocaleDateString('en-IN')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setViewingInquiry(inq)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              View
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
                           <tr className="bg-[#FAF7F2] border-b border-[#EFE9DE] font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275]">
@@ -3852,6 +4197,7 @@ export const DashboardPage: React.FC = () => {
                         </tbody>
                       </table>
                     </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -3954,7 +4300,88 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto">
+                  {/* Mobile Cards for Authorized Accounts */}
+                  <div className="md:hidden divide-y divide-[#EFE9DE]">
+                    {filteredAdmins.length === 0 ? (
+                      <div className="py-10 px-5 text-center text-xs text-[#8C8275]">
+                        No accounts match "{adminSearch}".
+                      </div>
+                    ) : (
+                      filteredAdmins.map((u) => (
+                        <div key={u.id} className="p-4 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm text-[#171412] truncate">{u.name}</div>
+                              <div className="text-xs text-[#635B52] truncate">{u.email}</div>
+                            </div>
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${
+                                u.isProtected
+                                  ? 'bg-[#171412] text-[#FFFDF9]'
+                                  : 'bg-[#F4EFE6] border border-[#E4DDD0] text-[#171412]'
+                              }`}
+                            >
+                              {u.isProtected && <Shield className="w-3 h-3 text-[#E85D3F]" />}
+                              {u.role}
+                            </span>
+                          </div>
+                          {(u.mobileNumber || u.gender || u.department) && (
+                            <div className="text-xs text-[#635B52] space-y-0.5">
+                              {u.mobileNumber && <div className="font-mono-code">+91 {u.mobileNumber}</div>}
+                              {(u.gender || u.department) && (
+                                <div className="text-[11px] text-[#8C8275]">
+                                  {[u.gender, u.department].filter(Boolean).join(' • ')}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            {u.isProtected ? (
+                              <span className="inline-flex items-center gap-1 font-mono-code text-[10px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2 py-0.5 rounded-full">
+                                <Lock className="w-3 h-3" />
+                                Permanent
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center font-mono-code text-[10px] font-semibold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2 py-0.5 rounded-full">
+                                Editable
+                              </span>
+                            )}
+                            {canManageTeams && !u.isProtected && (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditAdmin(u)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5 text-[#E85D3F]" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      title: `Delete "${u.name}"?`,
+                                      description:
+                                        'This will permanently revoke portal access for this account.',
+                                      onConfirm: async () => {
+                                        await handleDeleteUser(u.id);
+                                      },
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] text-xs font-semibold text-[#B83B20] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Delete
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
@@ -4111,7 +4538,33 @@ export const DashboardPage: React.FC = () => {
           {/* TAB 3: AUDIT LOGS */}
           {activeTab === 'audit' && isDeveloper && (
             <div className="paper-card rounded-2xl overflow-hidden flex flex-col min-h-0 flex-1 max-h-[72vh] lg:max-h-none">
-              <div className="overflow-auto flex-1 no-scrollbar">
+              <div className="md:hidden overflow-y-auto no-scrollbar divide-y divide-[#EFE9DE] flex-1">
+                {auditLogs.map((log) => (
+                  <div key={log.id} className="p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code font-bold text-[#B83B20] text-[11px] truncate">
+                        {log.action}
+                      </span>
+                      <span className="font-mono-code text-[10px] text-[#8C8275] shrink-0">
+                        {new Date(log.createdAt).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div className="font-semibold text-[#171412] truncate">
+                      {log.actorEmail}{' '}
+                      <span className="font-mono-code text-[10px] text-[#8C8275]">
+                        ({log.actorRole})
+                      </span>
+                    </div>
+                    {log.target && (
+                      <div className="font-mono-code text-[11px] text-[#171412] truncate">
+                        Target: {log.target}
+                      </div>
+                    )}
+                    {log.details && <p className="text-[#635B52] leading-snug">{log.details}</p>}
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block overflow-auto flex-1 no-scrollbar">
                 <table className="w-full text-left border-collapse min-w-205">
                   <thead className="sticky top-0 z-10 bg-[#F4EFE6]">
                     <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
