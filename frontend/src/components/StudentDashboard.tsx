@@ -257,6 +257,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   const handleSubmitProject = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (proposedSolution.trim().length < 300) {
+      setError('Proposed solution must be at least 300 characters.');
+      return;
+    }
     setSavingSubmission(true);
     setError(null);
     setActionMsg(null);
@@ -790,13 +794,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                               </p>
                             </div>
                           </div>
-                          <span className="font-mono-code text-[11px] text-[#8C8275] shrink-0">
-                            {proposedSolution.trim().length} / 10000
+                          <span
+                            className={`font-mono-code text-[11px] shrink-0 ${
+                              proposedSolution.trim().length > 0 && proposedSolution.trim().length < 300
+                                ? 'text-[#B83B20] font-semibold'
+                                : 'text-[#8C8275]'
+                            }`}
+                          >
+                            {proposedSolution.trim().length} / 10000 (min 300)
                           </span>
                         </div>
                         <textarea
                           required
-                          minLength={20}
+                          minLength={300}
                           maxLength={10000}
                           rows={5}
                           value={proposedSolution}
@@ -813,7 +823,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                               e.preventDefault();
                             }
                           }}
-                          placeholder="Describe your proposed technical solution, workflow, tech stack, and expected outcomes (minimum 20 characters)..."
+                          placeholder="Describe your proposed technical solution, workflow, tech stack, and expected outcomes (minimum 300 characters)..."
                           className="w-full px-4 py-3 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
                         />
                       </div>

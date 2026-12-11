@@ -348,11 +348,11 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
               )}
             </section>
 
-            {/* 3. Problem Statement & 4. Proposed Solution */}
-            <div className="grid lg:grid-cols-12 gap-6 items-start">
-              <section className="lg:col-span-5 paper-card rounded-2xl p-6 space-y-4">
-                <div className="flex items-center gap-2.5 pb-3 border-b border-[#EFE9DE]">
-                  <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center">
+            {/* 3. Problem Statement */}
+            <section className="paper-card rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
                     <FileText className="w-4 h-4 text-[#E85D3F]" />
                   </div>
                   <div>
@@ -363,69 +363,81 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                   </div>
                 </div>
 
-                {!data.submission ? (
-                  <p className="text-xs text-[#8C8275] py-4">
-                    This team has not submitted a Problem Statement yet.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-md">
-                        {data.submission.psId}
-                      </span>
-                      {data.problemStatement && (
-                        <>
-                          <span className="text-xs font-semibold text-[#2A6F5B]">
-                            {data.problemStatement.domain}
-                          </span>
-                          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
-                            {data.problemStatement.category}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <h3 className="font-display font-bold text-base text-[#171412] leading-snug">
-                      {data.problemStatement?.title || data.submission.psTitle}
-                    </h3>
-                    {data.problemStatement?.description && (
-                      <p className="text-xs text-[#635B52] leading-relaxed whitespace-pre-line">
-                        {data.problemStatement.description}
-                      </p>
+                {data.submission && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-md">
+                      {data.submission.psId}
+                    </span>
+                    {data.problemStatement && (
+                      <>
+                        <span className="text-xs font-semibold text-[#2A6F5B]">
+                          {data.problemStatement.domain}
+                        </span>
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
+                          {data.problemStatement.category}
+                        </span>
+                      </>
                     )}
                   </div>
                 )}
-              </section>
+              </div>
 
-              <section className="lg:col-span-7 paper-card rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] flex items-center justify-center">
-                      <Sparkles className="w-4 h-4 text-[#2A6F5B]" />
-                    </div>
-                    <div>
-                      <h2 className="font-display font-bold text-base text-[#171412]">
-                        4. Proposed Solution
-                      </h2>
-                      <p className="text-xs text-[#635B52]">
-                        {data.submission
-                          ? `Last updated: ${new Date(data.submission.updatedAt).toLocaleString('en-IN')}`
-                          : 'Awaiting team submission.'}
+              {!data.submission ? (
+                <p className="text-xs text-[#8C8275] py-4">
+                  This team has not submitted a Problem Statement yet.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-[#171412] leading-snug">
+                    {data.problemStatement?.title || data.submission.psTitle}
+                  </h3>
+                  {data.problemStatement?.description && (
+                    <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 max-h-64 overflow-y-auto">
+                      <p className="text-xs sm:text-sm text-[#635B52] leading-relaxed whitespace-pre-line">
+                        {data.problemStatement.description}
                       </p>
                     </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 4. Proposed Solution */}
+            <section className="paper-card rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4 text-[#2A6F5B]" />
+                  </div>
+                  <div>
+                    <h2 className="font-display font-bold text-base text-[#171412]">
+                      4. Proposed Solution
+                    </h2>
+                    <p className="text-xs text-[#635B52]">
+                      {data.submission
+                        ? `Last updated: ${new Date(data.submission.updatedAt).toLocaleString('en-IN')}`
+                        : 'Awaiting team submission.'}
+                    </p>
                   </div>
                 </div>
 
-                {!data.submission ? (
-                  <p className="text-xs text-[#8C8275] py-4">
-                    No proposed solution submitted yet.
-                  </p>
-                ) : (
-                  <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 text-sm text-[#171412] leading-relaxed whitespace-pre-line">
-                    {data.submission.proposedSolution}
-                  </div>
+                {data.submission?.proposedSolution && (
+                  <span className="font-mono-code text-[11px] font-semibold text-[#635B52] bg-[#F4EFE6] border border-[#E4DDD0] px-2.5 py-1 rounded-full">
+                    {data.submission.proposedSolution.length} chars
+                  </span>
                 )}
-              </section>
-            </div>
+              </div>
+
+              {!data.submission ? (
+                <p className="text-xs text-[#8C8275] py-4">
+                  No proposed solution submitted yet.
+                </p>
+              ) : (
+                <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 sm:p-5 text-sm text-[#171412] leading-relaxed whitespace-pre-line">
+                  {data.submission.proposedSolution}
+                </div>
+              )}
+            </section>
 
             {/* 5. Project PDF Viewer */}
             <section

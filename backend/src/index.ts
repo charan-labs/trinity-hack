@@ -2012,9 +2012,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 400, { error: 'Please select a published Problem Statement.' });
         return;
       }
-      if (proposedSolution.length < 20 || proposedSolution.length > 10000) {
+      if (proposedSolution.length < 300 || proposedSolution.length > 10000) {
         sendJson(res, 400, {
-          error: 'Proposed solution must be between 20 and 10000 characters.',
+          error: 'Proposed solution must be between 300 and 10000 characters.',
         });
         return;
       }
