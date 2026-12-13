@@ -78,6 +78,8 @@ import {
   fetchSiteContent,
   fetchTeamDetails,
   fetchTeams,
+  fetchUtmTrackingStats,
+  generateEncryptedUtmUrl,
   HeroPulseContent,
   HeroPulseItem,
   InquiryRecord,
@@ -99,6 +101,7 @@ import {
   updateTeamShortlist,
   uploadOfficialGuidelines,
   uploadOfficialIdeaPpt,
+  UtmStatsResponse,
   verifyDashboardUrlToken,
 } from '../lib/api';
 
@@ -113,6 +116,7 @@ type DashboardTab =
   | 'team'
   | 'pulse'
   | 'inquiries'
+  | 'utm'
   | 'admins'
   | 'audit';
 
@@ -192,6 +196,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [inquiriesList, setInquiriesList] = useState<InquiryRecord[]>([]);
+  const [utmTargetPage, setUtmTargetPage] = useState('register');
+  const [utmSource, setUtmSource] = useState('instagram');
+  const [utmMedium, setUtmMedium] = useState('social');
+  const [utmCampaign, setUtmCampaign] = useState('trinity_hack_2026');
+  const [utmTerm, setUtmTerm] = useState('');
+  const [utmContent, setUtmContent] = useState('');
+  const [utmExpiresDays, setUtmExpiresDays] = useState('');
+  const [generatedUtmUrl, setGeneratedUtmUrl] = useState('');
+  const [generatingUtm, setGeneratingUtm] = useState(false);
+  const [utmCopied, setUtmCopied] = useState(false);
+  const [utmStats, setUtmStats] = useState<UtmStatsResponse | null>(null);
+  const [loadingUtmStats, setLoadingUtmStats] = useState(false);
   const [inquirySearch, setInquirySearch] = useState('');
   const [inquiryStatusFilter, setInquiryStatusFilter] = useState<'ALL' | 'OPEN' | 'RESOLVED'>('ALL');
   const [viewingInquiry, setViewingInquiry] = useState<InquiryRecord | null>(null);
@@ -842,7 +858,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
         activeTab === 'spocs' ||
         activeTab === 'team' ||
         activeTab === 'pulse' ||
-        activeTab === 'inquiries') &&
+        activeTab === 'inquiries' ||
+        activeTab === 'utm') &&
       !canViewExtendedModules
     ) {
       setActiveTab('teams');
@@ -976,6 +993,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
       setAdminModalError(err instanceof Error ? err.message : 'Failed to save account.');
     } finally {
       setSavingAdmin(false);
+    }
+  };
+
+  const loadUtmStats = useCallback(async () => {
+    setLoadingUtmStats(true);
+    try {
+      const stats = await fetchUtmTrackingStats();
+      setUtmStats(stats);
+    } catch {
+      // Ignore if unauthorized
+    } finally {
+      setLoadingUtmStats(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'utm' && canViewExtendedModules) {
+      void loadUtmStats();
+    }
+  }, [activeTab, canViewExtendedModules, loadUtmStats]);
+
+  const handleGenerateUtmUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setActionMsg(null);
+    setUtmCopied(false);
+    setGeneratingUtm(true);
+    try {
+      const res = await generateEncryptedUtmUrl({
+        targetPage: utmTargetPage,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        utmTerm: utmTerm.trim() || undefined,
+        utmContent: utmContent.trim() || undefined,
+        expiresInDays: utmExpiresDays ? Number(utmExpiresDays) : undefined,
+        baseUrl: 'https://trinity-hack.web.app',
+      });
+      setGeneratedUtmUrl(res.url);
+      setActionMsg('AES-256-GCM encrypted UTM tracking URL generated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to generate encrypted UTM URL.');
+    } finally {
+      setGeneratingUtm(false);
     }
   };
 
@@ -1497,6 +1558,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
     inquiries: {
       title: 'Contact Inquiries',
       subtitle: 'View and manage inquiries submitted via the "Send an Inquiry" form on the landing page.',
+    },
+    utm: {
+      title: 'Encrypted UTM Tracking',
+      subtitle: 'Generate AES-256-GCM encrypted UTM URLs for https://trinity-hack.web.app and track campaign visits.',
     },
     admins: {
       title: 'Co-ordinators & RBAC',
@@ -2231,6 +2296,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
                   >
                     {inquiriesList.length}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('utm')}
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                    activeTab === 'utm'
+                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Activity className={`w-4 h-4 ${activeTab === 'utm' ? 'text-[#E85D3F]' : ''}`} />
+                    UTM Tracking
+                  </span>
+                  {utmStats && (
+                    <span className="font-mono-code text-[10px] px-2 py-0.5 rounded-full bg-[#EFE9DE] text-[#635B52]">
+                      {utmStats.totalClicks}
+                    </span>
+                  )}
                 </button>
               </>
             )}
@@ -5650,6 +5735,230 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
               </div>
             );
           })()}
+
+          {/* TAB: AES-256-GCM ENCRYPTED UTM TRACKING */}
+          {activeTab === 'utm' && canViewExtendedModules && (
+            <div className="space-y-6">
+              <div className="paper-card rounded-2xl p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                  <div>
+                    <h2 className="font-display font-bold text-base text-[#171412]">
+                      AES-256-GCM Encrypted UTM Link Generator
+                    </h2>
+                    <p className="text-xs text-[#635B52]">
+                      Encrypts destination route and UTM parameters with a per-link salt and AES-256-GCM authentication tag.
+                    </p>
+                  </div>
+                  <span className="font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747]">
+                    AES-256-GCM
+                  </span>
+                </div>
+
+                <form onSubmit={handleGenerateUtmUrl} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
+                      Target Page
+                    </label>
+                    <select
+                      value={utmTargetPage}
+                      onChange={(e) => setUtmTargetPage(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-medium text-[#171412]"
+                    >
+                      <option value="home">Home (#home)</option>
+                      <option value="process-flow">About (#process-flow)</option>
+                      <option value="themes">Hackathon Themes (#themes)</option>
+                      <option value="guidelines">Guidelines (#guidelines)</option>
+                      <option value="guidelines-institutes">Institute Guidelines (#guidelines-institutes)</option>
+                      <option value="guidelines-ppt">Idea PPT (#guidelines-ppt)</option>
+                      <option value="problems">Problem Statement (#problems)</option>
+                      <option value="implementation">Roadmap (#implementation)</option>
+                      <option value="faqs">FAQs (#faqs)</option>
+                      <option value="contact">Contact (#contact)</option>
+                      <option value="spoc">Know Your SPOC (#spoc)</option>
+                      <option value="team">Team (#team)</option>
+                      <option value="register">Registration (#register)</option>
+                      <option value="login">Login (#login)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
+                      utm_source *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={utmSource}
+                      onChange={(e) => setUtmSource(e.target.value)}
+                      placeholder="e.g. instagram, whatsapp, poster_qr"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs text-[#171412]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
+                      utm_medium *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={utmMedium}
+                      onChange={(e) => setUtmMedium(e.target.value)}
+                      placeholder="e.g. social, qr, email, referral"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs text-[#171412]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
+                      utm_campaign *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={utmCampaign}
+                      onChange={(e) => setUtmCampaign(e.target.value)}
+                      placeholder="e.g. trinity_hack_2026"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs text-[#171412]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
+                      utm_term (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={utmTerm}
+                      onChange={(e) => setUtmTerm(e.target.value)}
+                      placeholder="e.g. ai_track"
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs text-[#171412]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
+                      utm_content / Expiry (Days)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={utmContent}
+                        onChange={(e) => setUtmContent(e.target.value)}
+                        placeholder="banner_a"
+                        className="w-full px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs text-[#171412]"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={utmExpiresDays}
+                        onChange={(e) => setUtmExpiresDays(e.target.value)}
+                        placeholder="Days"
+                        className="w-24 px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs text-[#171412]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="submit"
+                      disabled={generatingUtm}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      {generatingUtm ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5" />
+                      )}
+                      Generate Encrypted UTM URL
+                    </button>
+                  </div>
+                </form>
+
+                {generatedUtmUrl && (
+                  <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-code text-[10px] uppercase tracking-wider text-[#215747] font-bold">
+                        Encrypted Trackable URL
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(generatedUtmUrl);
+                          setUtmCopied(true);
+                        }}
+                        className="px-3 py-1 rounded-lg bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
+                      >
+                        {utmCopied ? 'Copied!' : 'Copy URL'}
+                      </button>
+                    </div>
+                    <div className="font-mono-code text-xs text-[#171412] break-all select-all">
+                      {generatedUtmUrl}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="paper-card rounded-2xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#E4DDD0] flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display font-bold text-sm text-[#171412]">
+                      Campaign Attribution Analytics
+                    </h3>
+                    <p className="text-xs text-[#635B52]">
+                      Total verified encrypted link visits:{' '}
+                      <strong className="text-[#171412]">{utmStats?.totalClicks ?? 0}</strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadUtmStats()}
+                    disabled={loadingUtmStats}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingUtmStats ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
+
+                {!utmStats || utmStats.summary.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-[#635B52]">
+                    No encrypted UTM link visits recorded yet.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-[#FAF7F2] border-b border-[#E4DDD0] font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
+                          <th className="py-3 px-4">Source</th>
+                          <th className="py-3 px-4">Medium</th>
+                          <th className="py-3 px-4">Campaign</th>
+                          <th className="py-3 px-4">Target Page</th>
+                          <th className="py-3 px-4">Clicks</th>
+                          <th className="py-3 px-4">Last Visit</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE9DE] text-xs">
+                        {utmStats.summary.map((row, idx) => (
+                          <tr key={`${row.utmSource}-${row.utmCampaign}-${idx}`} className="hover:bg-[#FAF7F2]">
+                            <td className="py-3 px-4 font-semibold text-[#171412]">{row.utmSource}</td>
+                            <td className="py-3 px-4 text-[#635B52]">{row.utmMedium}</td>
+                            <td className="py-3 px-4 font-mono-code text-[#B83B20]">{row.utmCampaign}</td>
+                            <td className="py-3 px-4 font-mono-code">#{row.targetPage}</td>
+                            <td className="py-3 px-4 font-bold text-[#215747]">{row.clicks}</td>
+                            <td className="py-3 px-4 text-[#8C8275]">
+                              {row.lastHitAt ? new Date(row.lastHitAt).toLocaleString('en-IN') : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* TAB 2: DEVELOPER RBAC & ADMIN MANAGEMENT */}
           {activeTab === 'admins' && canViewExtendedModules && (() => {

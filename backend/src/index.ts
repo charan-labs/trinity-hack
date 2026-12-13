@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import http, { IncomingMessage, ServerResponse } from 'node:http';
 import {
   allocateNextProblemStatementId,
@@ -10,7 +11,9 @@ import {
   recordAuditLog,
 } from './db.js';
 import {
+  decryptUtmTrackingToken,
   encryptDashboardToken,
+  encryptUtmTrackingToken,
   generateUserSalt,
   hashPassword,
   signSessionToken,
@@ -3527,6 +3530,171 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       ]);
 
       sendJson(res, 201, { ok: true, ticketId, createdAt: now });
+      return;
+    }
+
+    // Public: Decrypt and record AES-256-GCM encrypted UTM tracking link visit
+    if (req.method === 'POST' && pathname === '/api/public/utm/track') {
+      const body = await readBody(req);
+      const token = String(body.token || '').trim();
+      const payload = decryptUtmTrackingToken(token);
+      if (!payload) {
+        sendJson(res, 400, {
+          valid: false,
+          error: 'Invalid or expired encrypted UTM tracking link.',
+        });
+        return;
+      }
+
+      const referrer = optionalString(body.referrer, 'Referrer', { max: 500 }) || '';
+      const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+      const ipHash = crypto
+        .createHash('sha256')
+        .update(`${clientIp}:utm`)
+        .digest('hex')
+        .slice(0, 16);
+      const now = new Date().toISOString();
+
+      await dbExecute([
+        {
+          sql: `INSERT INTO utm_tracking_events (
+                  nonce, target_page, utm_source, utm_medium, utm_campaign,
+                  utm_term, utm_content, referrer, user_agent, ip_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [
+            { type: 'text', value: payload.nonce },
+            { type: 'text', value: payload.targetPage },
+            { type: 'text', value: payload.utmSource },
+            { type: 'text', value: payload.utmMedium },
+            { type: 'text', value: payload.utmCampaign },
+            { type: 'text', value: payload.utmTerm || '' },
+            { type: 'text', value: payload.utmContent || '' },
+            { type: 'text', value: referrer },
+            { type: 'text', value: userAgent },
+            { type: 'text', value: ipHash },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      sendJson(res, 200, {
+        valid: true,
+        targetPage: payload.targetPage,
+        utm: {
+          source: payload.utmSource,
+          medium: payload.utmMedium,
+          campaign: payload.utmCampaign,
+          term: payload.utmTerm || '',
+          content: payload.utmContent || '',
+        },
+      });
+      return;
+    }
+
+    // Admin/SPOC: Generate AES-256-GCM encrypted UTM tracking URL
+    if (req.method === 'POST' && pathname === '/api/admin/utm/generate') {
+      const actor = await authenticateRequest(req);
+      if (!actor || (!isAdminOrDev(actor.role) && actor.role !== 'SPOC')) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator, Developer, or SPOC access required.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const targetPage =
+        optionalString(body.targetPage, 'Target Page', { max: 80 })?.replace(/^#\/?/, '') || 'home';
+      const utmSource = requireString(body.utmSource, 'UTM Source', { min: 1, max: 100 });
+      const utmMedium = requireString(body.utmMedium, 'UTM Medium', { min: 1, max: 100 });
+      const utmCampaign = requireString(body.utmCampaign, 'UTM Campaign', { min: 1, max: 120 });
+      const utmTerm = optionalString(body.utmTerm, 'UTM Term', { max: 120 }) || '';
+      const utmContent = optionalString(body.utmContent, 'UTM Content', { max: 120 }) || '';
+      const expiresRaw = Number(body.expiresInDays || 0);
+      const expiresInDays = Number.isFinite(expiresRaw) && expiresRaw > 0 ? Math.min(365, expiresRaw) : 0;
+
+      const token = encryptUtmTrackingToken({
+        targetPage,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        utmTerm,
+        utmContent,
+        expiresInDays: expiresInDays || undefined,
+      });
+
+      const baseUrl =
+        optionalString(body.baseUrl, 'Base URL', { max: 200 })?.replace(/\/+$/, '') ||
+        'https://trinity-hack.web.app';
+      const encryptedUrl = `${baseUrl}/?utm_enc=${encodeURIComponent(token)}#${targetPage}`;
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'GENERATE_UTM_LINK',
+        target: `${utmSource}/${utmMedium}/${utmCampaign}`,
+        details: `Generated AES-256-GCM encrypted UTM link for #${targetPage}.`,
+      });
+
+      sendJson(res, 200, {
+        token,
+        url: encryptedUrl,
+        targetPage,
+        utm: {
+          source: utmSource,
+          medium: utmMedium,
+          campaign: utmCampaign,
+          term: utmTerm,
+          content: utmContent,
+        },
+      });
+      return;
+    }
+
+    // Admin/SPOC: View encrypted UTM tracking analytics
+    if (req.method === 'GET' && pathname === '/api/admin/utm/stats') {
+      const actor = await authenticateRequest(req);
+      if (!actor || (!isAdminOrDev(actor.role) && actor.role !== 'SPOC')) {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+
+      const [summaryRes, recentRes] = await dbExecute([
+        `SELECT utm_source, utm_medium, utm_campaign, target_page,
+                COUNT(*) AS clicks, MAX(created_at) AS last_hit_at
+         FROM utm_tracking_events
+         GROUP BY utm_source, utm_medium, utm_campaign, target_page
+         ORDER BY clicks DESC, last_hit_at DESC
+         LIMIT 100`,
+        `SELECT id, nonce, target_page, utm_source, utm_medium, utm_campaign,
+                utm_term, utm_content, referrer, created_at
+         FROM utm_tracking_events
+         ORDER BY id DESC
+         LIMIT 50`,
+      ]);
+
+      const summary = mapRows(summaryRes).map((r) => ({
+        utmSource: String(r.utm_source),
+        utmMedium: String(r.utm_medium),
+        utmCampaign: String(r.utm_campaign),
+        targetPage: String(r.target_page),
+        clicks: Number(r.clicks ?? 0),
+        lastHitAt: String(r.last_hit_at ?? ''),
+      }));
+
+      const recentEvents = mapRows(recentRes).map((r) => ({
+        id: Number(r.id),
+        nonce: String(r.nonce),
+        targetPage: String(r.target_page),
+        utmSource: String(r.utm_source),
+        utmMedium: String(r.utm_medium),
+        utmCampaign: String(r.utm_campaign),
+        utmTerm: String(r.utm_term ?? ''),
+        utmContent: String(r.utm_content ?? ''),
+        referrer: String(r.referrer ?? ''),
+        createdAt: String(r.created_at),
+      }));
+
+      const totalClicks = summary.reduce((acc, row) => acc + row.clicks, 0);
+      sendJson(res, 200, { totalClicks, summary, recentEvents });
       return;
     }
 

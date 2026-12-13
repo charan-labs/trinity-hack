@@ -133,3 +133,88 @@ export function verifyDashboardToken(
     return false;
   }
 }
+
+export interface UtmTrackingPayload {
+  targetPage: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmTerm?: string;
+  utmContent?: string;
+  nonce: string;
+  iat: number;
+  exp?: number;
+}
+
+function deriveUtmKey(linkSaltHex: string): Buffer {
+  return crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`utm-aes256gcm:${linkSaltHex}`)
+    .digest();
+}
+
+export function encryptUtmTrackingToken(input: {
+  targetPage: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmTerm?: string;
+  utmContent?: string;
+  expiresInDays?: number;
+}): string {
+  const linkSalt = crypto.randomBytes(8);
+  const iv = crypto.randomBytes(12);
+  const key = deriveUtmKey(linkSalt.toString('hex'));
+
+  const now = Date.now();
+  const payload: UtmTrackingPayload = {
+    targetPage: input.targetPage.trim() || 'home',
+    utmSource: input.utmSource.trim(),
+    utmMedium: input.utmMedium.trim(),
+    utmCampaign: input.utmCampaign.trim(),
+    ...(input.utmTerm?.trim() ? { utmTerm: input.utmTerm.trim() } : {}),
+    ...(input.utmContent?.trim() ? { utmContent: input.utmContent.trim() } : {}),
+    nonce: crypto.randomBytes(6).toString('hex'),
+    iat: now,
+    ...(input.expiresInDays && input.expiresInDays > 0
+      ? { exp: now + input.expiresInDays * 24 * 60 * 60 * 1000 }
+      : {}),
+  };
+
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(JSON.stringify(payload), 'utf8'),
+    cipher.final(),
+  ]);
+  const authTag = cipher.getAuthTag();
+
+  // Format: salt(8B) + iv(12B) + authTag(16B) + ciphertext
+  return Buffer.concat([linkSalt, iv, authTag, ciphertext]).toString('base64url');
+}
+
+export function decryptUtmTrackingToken(token: string): UtmTrackingPayload | null {
+  if (!token) return null;
+  try {
+    const raw = Buffer.from(token, 'base64url');
+    if (raw.length < 37) return null; // 8 + 12 + 16 + >=1
+    const linkSalt = raw.subarray(0, 8);
+    const iv = raw.subarray(8, 20);
+    const authTag = raw.subarray(20, 36);
+    const ciphertext = raw.subarray(36);
+
+    const key = deriveUtmKey(linkSalt.toString('hex'));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([
+      decipher.update(ciphertext),
+      decipher.final(),
+    ]).toString('utf8');
+    const parsed = JSON.parse(decrypted) as UtmTrackingPayload;
+    if (parsed.exp && Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}

@@ -218,6 +218,20 @@ export async function ensureSchema(): Promise<void> {
       status TEXT NOT NULL DEFAULT 'OPEN',
       created_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS utm_tracking_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nonce TEXT NOT NULL,
+      target_page TEXT NOT NULL DEFAULT 'home',
+      utm_source TEXT NOT NULL,
+      utm_medium TEXT NOT NULL,
+      utm_campaign TEXT NOT NULL,
+      utm_term TEXT NOT NULL DEFAULT '',
+      utm_content TEXT NOT NULL DEFAULT '',
+      referrer TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      ip_hash TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    )`,
     `CREATE TRIGGER IF NOT EXISTS prevent_ps_id_update
      BEFORE UPDATE OF ps_id ON problem_statements
      FOR EACH ROW

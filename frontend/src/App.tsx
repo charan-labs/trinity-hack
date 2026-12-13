@@ -19,6 +19,7 @@ import { TeamAttendancePage } from './components/TeamAttendancePage';
 import { TeamDetailsPage } from './components/TeamDetailsPage';
 import { Footer } from './components/Footer';
 import { ScrollToTopButton } from './components/ScrollToTopButton';
+import { trackEncryptedUtmUrl } from './lib/api';
 
 const VALID_PAGES = new Set([
   'home',
@@ -113,6 +114,28 @@ export const App: React.FC = () => {
       document.removeEventListener('click', handleHashLinkClick);
     };
   }, [navigateTo]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const encToken = (params.get('utm_enc') || params.get('t') || '').trim();
+    if (!encToken) return;
+    if (sessionStorage.getItem('th_utm_tracked') === encToken) return;
+
+    sessionStorage.setItem('th_utm_tracked', encToken);
+    void trackEncryptedUtmUrl(encToken)
+      .then((res) => {
+        if (!res.valid) return;
+        sessionStorage.setItem('th_utm_attribution', JSON.stringify(res.utm));
+        const rawTarget = (res.targetPage || 'home').replace(/^#\/?/, '').trim().toLowerCase();
+        const mappedTarget = rawTarget === 'about' ? 'process-flow' : rawTarget;
+        const resolved = VALID_PAGES.has(mappedTarget) ? mappedTarget : 'home';
+        setActivePage(resolved);
+        window.history.replaceState(null, '', `${window.location.pathname}#${resolved}`);
+      })
+      .catch(() => {
+        // Ignore invalid/expired encrypted UTM tokens without blocking navigation
+      });
+  }, []);
 
   const renderPage = () => {
     if (activePage.toLowerCase().startsWith('dashboard/')) {

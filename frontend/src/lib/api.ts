@@ -849,3 +849,82 @@ export async function deleteInquiry(id: number): Promise<void> {
     method: 'DELETE',
   });
 }
+
+export interface UtmSummaryRow {
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  targetPage: string;
+  clicks: number;
+  lastHitAt: string;
+}
+
+export interface UtmTrackingEvent {
+  id: number;
+  nonce: string;
+  targetPage: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmTerm: string;
+  utmContent: string;
+  referrer: string;
+  createdAt: string;
+}
+
+export interface UtmStatsResponse {
+  totalClicks: number;
+  summary: UtmSummaryRow[];
+  recentEvents: UtmTrackingEvent[];
+}
+
+export async function trackEncryptedUtmUrl(token: string): Promise<{
+  valid: boolean;
+  targetPage: string;
+  utm: {
+    source: string;
+    medium: string;
+    campaign: string;
+    term: string;
+    content: string;
+  };
+}> {
+  return apiFetch('/api/public/utm/track', {
+    method: 'POST',
+    body: JSON.stringify({
+      token,
+      referrer: typeof document !== 'undefined' ? document.referrer : '',
+    }),
+  });
+}
+
+export async function generateEncryptedUtmUrl(input: {
+  targetPage: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmTerm?: string;
+  utmContent?: string;
+  expiresInDays?: number;
+  baseUrl?: string;
+}): Promise<{
+  token: string;
+  url: string;
+  targetPage: string;
+  utm: {
+    source: string;
+    medium: string;
+    campaign: string;
+    term: string;
+    content: string;
+  };
+}> {
+  return apiFetch('/api/admin/utm/generate', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchUtmTrackingStats(): Promise<UtmStatsResponse> {
+  return apiFetch('/api/admin/utm/stats');
+}
