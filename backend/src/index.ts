@@ -2216,7 +2216,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 400, { error: 'Enter a valid member email address.' });
         return;
       }
-      if (phone && !/^\+?\d{10,15}$/.test(phone.replace(/[\s-]/g, ''))) {
+      if (phone && !/^\d{10}$/.test(phone.replace(/[\s-]/g, ''))) {
         sendJson(res, 400, { error: 'Enter a valid 10-digit phone number.' });
         return;
       }
@@ -2282,7 +2282,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 400, { error: 'Enter a valid member email address.' });
         return;
       }
-      if (phone && !/^\+?\d{10,15}$/.test(phone.replace(/[\s-]/g, ''))) {
+      if (phone && !/^\d{10}$/.test(phone.replace(/[\s-]/g, ''))) {
         sendJson(res, 400, { error: 'Enter a valid 10-digit phone number.' });
         return;
       }

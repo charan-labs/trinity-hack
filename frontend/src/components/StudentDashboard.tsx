@@ -314,9 +314,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   const handleSaveMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavingMember(true);
     setMemberModalError(null);
     setActionMsg(null);
+    const cleanPhone = memberForm.phone.replace(/\D/g, '');
+    if (cleanPhone && cleanPhone.length !== 10) {
+      setMemberModalError('Phone number must be exactly 10 digits.');
+      return;
+    }
+    setSavingMember(true);
     try {
       if (editingMember) {
         await updateTeamMember(editingMember.id, memberForm);
@@ -1259,8 +1264,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   </label>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="\d{10}"
                     value={memberForm.phone}
-                    onChange={(e) => setMemberForm((s) => ({ ...s, phone: e.target.value }))}
+                    onChange={(e) =>
+                      setMemberForm((s) => ({
+                        ...s,
+                        phone: e.target.value.replace(/\D/g, '').slice(0, 10),
+                      }))
+                    }
                     placeholder="10-digit mobile number"
                     className="w-full px-3.5 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] focus:outline-none focus:border-[#E85D3F]"
                   />
