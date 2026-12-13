@@ -149,12 +149,32 @@ export async function preparePptxTemplate(
   }
 }
 
+function sampleCanvasColor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  fallback: string
+): string {
+  try {
+    const pixel = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+    if (pixel[3] > 0) {
+      return `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
+    }
+  } catch {
+    // Tainted canvas or out-of-bounds fallback
+  }
+  return fallback;
+}
+
 export async function renderCertificateFromTemplate(
   prepared: PreparedCertificateTemplate,
   input: CertificateRenderInput
 ): Promise<string> {
   const width = 1600;
-  const height = 1131;
+  const height =
+    prepared.bgImg && prepared.bgImg.naturalWidth > 0
+      ? Math.round(width * (prepared.bgImg.naturalHeight / prepared.bgImg.naturalWidth))
+      : 1131;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -163,26 +183,38 @@ export async function renderCertificateFromTemplate(
   if (!ctx) throw new Error('Canvas 2D context is unavailable.');
 
   if (prepared.bgImg) {
+    // Preserve uploaded PPTX slide design exactly and only update Participant Name & Certificate ID
     ctx.drawImage(prepared.bgImg, 0, 0, width, height);
-  } else {
-    drawFallbackFrame(ctx, width, height, input);
+
+    // 1. Mask and replace [PARTICIPANT NAME] inside the center ribbon banner
+    const nameBgColor = sampleCanvasColor(ctx, width * 0.27, height * 0.565, '#FCEFD2');
+    ctx.fillStyle = nameBgColor;
+    ctx.fillRect(width * 0.255, height * 0.538, width * 0.49, height * 0.055);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#171412';
+    ctx.font = '700 40px "Space Grotesk", "DM Sans", sans-serif';
+    ctx.fillText(input.participantName.toUpperCase(), width / 2, height * 0.567, width * 0.46);
+
+    // 2. Mask and replace bottom "Certificate ID : TRINITY-HACK" footer strip
+    const idBgColor = sampleCanvasColor(ctx, width * 0.35, height * 0.982, '#F7F1E1');
+    ctx.fillStyle = idBgColor;
+    ctx.fillRect(width * 0.36, height * 0.971, width * 0.28, height * 0.022);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#171412';
+    ctx.font = '600 18px "DM Sans", sans-serif';
+    ctx.fillText(`Certificate ID : ${input.certificateId}`, width / 2, height * 0.982, width * 0.26);
+
+    return canvas.toDataURL('image/jpeg', 0.92);
   }
 
-  // Personalized overlay card / typography centered cleanly
+  // Fallback certificate layout when no PPTX background image is available
+  drawFallbackFrame(ctx, width, height, input);
+
   const stageLabel = input.stage === 'FINAL' ? 'FINAL ROUND' : 'PRE-FINAL ROUND';
-  const hasOverlayBg = Boolean(prepared.bgImg);
-
-  if (hasOverlayBg) {
-    // Subtle translucent readability band so any PPTX background stays crisp
-    ctx.save();
-    ctx.fillStyle = 'rgba(255, 253, 249, 0.86)';
-    roundRect(ctx, 180, 320, width - 360, 490, 28);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(232, 93, 63, 0.35)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.restore();
-  }
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#B83B20';
@@ -197,7 +229,6 @@ export async function renderCertificateFromTemplate(
   ctx.font = '700 62px "Space Grotesk", sans-serif';
   ctx.fillText(input.participantName.toUpperCase(), width / 2, 540, width - 440);
 
-  // Accent underline under participant name
   ctx.strokeStyle = '#E85D3F';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -223,7 +254,6 @@ export async function renderCertificateFromTemplate(
     width - 420
   );
 
-  // Unique Certificate ID Footer
   ctx.fillStyle = '#171412';
   ctx.font = '700 20px "JetBrains Mono", monospace';
   ctx.fillText(`CERTIFICATE ID: ${input.certificateId}`, width / 2, 755);
@@ -270,23 +300,6 @@ function drawFallbackFrame(
     width / 2,
     270
   );
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
 }
 
 export function downloadDataUrl(dataUrl: string, filename: string): void {
