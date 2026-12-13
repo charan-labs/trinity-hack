@@ -45,12 +45,18 @@ export const CustomCursor: React.FC = () => {
     const onMouseMove = (e: MouseEvent) => {
       mousePos.current.x = e.clientX;
       mousePos.current.y = e.clientY;
+      const target = e.target as HTMLElement | null;
+      if (target && target.tagName === 'IFRAME') {
+        setVisible(false);
+        return;
+      }
       setVisible((prev) => (prev ? prev : true));
 
-      const target = e.target as HTMLElement | null;
       const isInteractive = Boolean(target?.closest(INTERACTIVE_SELECTOR));
       setHovering((prev) => (prev === isInteractive ? prev : isInteractive));
     };
+
+    const onWindowBlur = () => setVisible(false);
 
     const onMouseDown = (e: MouseEvent) => {
       setPressed(true);
@@ -68,6 +74,7 @@ export const CustomCursor: React.FC = () => {
     window.addEventListener('mousemove', onMouseMove, { passive: true });
     window.addEventListener('mousedown', onMouseDown, { passive: true });
     window.addEventListener('mouseup', onMouseUp, { passive: true });
+    window.addEventListener('blur', onWindowBlur);
     document.documentElement.addEventListener('mouseleave', onMouseLeave);
     document.documentElement.addEventListener('mouseenter', onMouseEnter);
 
@@ -76,6 +83,7 @@ export const CustomCursor: React.FC = () => {
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onWindowBlur);
       document.documentElement.removeEventListener('mouseleave', onMouseLeave);
       document.documentElement.removeEventListener('mouseenter', onMouseEnter);
     };

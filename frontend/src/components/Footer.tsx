@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ExternalLink, Globe, Mail, MapPin, Phone } from 'lucide-react';
 import { INSTITUTION_INFO } from '../data/hackathonData';
 
@@ -38,6 +38,8 @@ const LEGAL_LINKS = [
 ];
 
 export const Footer: React.FC = () => {
+  const [mapInteractive, setMapInteractive] = useState(false);
+
   return (
     <footer className="bg-[#FAF7F2] text-[#171412] border-t border-[#E4DDD0]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
@@ -161,7 +163,10 @@ export const Footer: React.FC = () => {
               </span>
             </div>
             <div className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] p-2 shadow-2xs space-y-2">
-              <div className="rounded-xl overflow-hidden border border-[#EFE9DE]">
+              <div
+                className="relative rounded-xl overflow-hidden border border-[#EFE9DE] group"
+                onMouseLeave={() => setMapInteractive(false)}
+              >
                 <iframe
                   title="Trinity College Of Engineering And Technology Map"
                   src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3780.949165252566!2d79.37987319999999!3d18.6213561!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bcd2cb4da64275b%3A0x8feb86f26d6d0771!2sTrinity%20College%20Of%20Engineering%20And%20Technology!5e0!3m2!1sen!2sin!4v1796523996842!5m2!1sen!2sin"
@@ -170,6 +175,18 @@ export const Footer: React.FC = () => {
                   loading="lazy"
                   referrerPolicy="strict-origin-when-cross-origin"
                 />
+                {!mapInteractive && (
+                  <button
+                    type="button"
+                    aria-label="Click map to interact"
+                    onClick={() => setMapInteractive(true)}
+                    className="absolute inset-0 w-full h-full bg-transparent cursor-none flex items-end justify-end p-2"
+                  >
+                    <span className="opacity-0 group-hover:opacity-100 transition-opacity font-mono-code text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#171412]/80 text-[#FFFDF9]">
+                      Click to pan map
+                    </span>
+                  </button>
+                )}
               </div>
               <div className="px-2 pb-1 flex items-center justify-between gap-2 text-[11px]">
                 <span className="text-[#635B52] truncate">Bandarikunta, Peddapalli - 505 172</span>
@@ -192,12 +209,12 @@ export const Footer: React.FC = () => {
           <div className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#8C8275]">
             Legal &amp; Policies
           </div>
-          <nav className="flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium text-[#635B52]">
+          <nav className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap gap-x-4 gap-y-2.5 lg:gap-x-5 lg:gap-y-2 text-xs font-medium text-[#635B52]">
             {LEGAL_LINKS.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className="hover:text-[#E85D3F] transition-colors"
+                className="hover:text-[#E85D3F] transition-colors w-fit leading-snug"
               >
                 {item.label}
               </a>
