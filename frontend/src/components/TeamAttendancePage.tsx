@@ -38,7 +38,7 @@ export const TeamAttendancePage: React.FC<TeamAttendancePageProps> = ({ teamId }
       ]);
       setData(details);
       setCanMarkAttendance(
-        Boolean(me && (me.role === 'DEVELOPER' || me.role === 'CO-ORDINATOR' || me.role === 'SPOC'))
+        Boolean(me && (me.role === 'DEVELOPER' || me.role === 'CO-ORDINATOR' || me.role === 'OPERATOR'))
       );
       if (attSettings.found && attSettings.content?.status) {
         setAttendanceWindow(attSettings.content.status);

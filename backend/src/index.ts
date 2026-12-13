@@ -504,8 +504,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in to export attendance.' });
         return;
       }
-      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
-        sendJson(res, 403, { error: 'Forbidden: Only admins or coordinators can export attendance.' });
+      if (!canViewPortalData(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions to export attendance.' });
         return;
       }
 
@@ -2929,8 +2929,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
       const requestedTeamId = decodeURIComponent(pathname.split('/')[3] || '').trim();
       const isAllowed =
-        isAdminOrDev(actor.role) ||
-        actor.role === 'SPOC' ||
+        canViewPortalData(actor.role) ||
         (actor.role === 'TEAM_LEADER' && actor.teamId === requestedTeamId);
 
       if (!isAllowed) {
@@ -3055,8 +3054,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
-        sendJson(res, 403, { error: 'Forbidden: Only admins or coordinators can mark attendance.' });
+      if (!isAdminOrDev(actor.role) && actor.role !== 'OPERATOR') {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator, Developer, or Operator access required to mark attendance.' });
         return;
       }
 

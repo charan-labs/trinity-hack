@@ -29,9 +29,41 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   const selectedOption = options.find((o) => o.value === value) ?? options[0];
+
+  const updateMenuPosition = () => {
+    const btn = buttonRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const estimatedH = Math.min(256, options.length * 36 + 10);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const showAbove = openUpward || (spaceBelow < estimatedH && rect.top > spaceBelow);
+
+    setMenuStyle({
+      position: 'fixed',
+      left: `${rect.left}px`,
+      width: `${rect.width}px`,
+      ...(showAbove
+        ? { bottom: `${window.innerHeight - rect.top + 4}px` }
+        : { top: `${rect.bottom + 4}px` }),
+    });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    updateMenuPosition();
+    const onScrollOrResize = () => updateMenuPosition();
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [open, options.length, openUpward]);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
@@ -82,6 +114,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         </label>
       )}
       <button
+        ref={buttonRef}
         type="button"
         aria-label={ariaLabel || label}
         aria-haspopup="listbox"
@@ -103,9 +136,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       {open && (
         <div
           role="listbox"
-          className={`absolute z-50 left-0 right-0 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-lg py-1 max-h-64 overflow-y-auto no-scrollbar ${
-            openUpward ? 'bottom-full mb-1' : 'mt-1'
-          }`}
+          style={menuStyle}
+          className="z-[9999] rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-xl py-1 max-h-64 overflow-y-auto no-scrollbar"
         >
           {options.map((opt, idx) => {
             const isSelected = opt.value === value;

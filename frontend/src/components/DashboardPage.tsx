@@ -550,6 +550,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
         const [inquiries] = await Promise.all([
           fetchAdminInquiries().catch(() => [] as InquiryRecord[]),
           loadProblemStatements(),
+          loadAttendanceSettings(),
         ]);
         setInquiriesList(inquiries);
       }
@@ -858,7 +859,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
       setActiveTab('teams');
     } else if (
       (activeTab === 'admins' ||
-        activeTab === 'attendance' ||
         activeTab === 'shortlist' ||
         activeTab === 'options' ||
         activeTab === 'pptx' ||
