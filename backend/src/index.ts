@@ -3917,7 +3917,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const stage = String(certRow.stage);
       const tplRes = await dbExecute([
         {
-          sql: `SELECT file_data, file_name
+          sql: `SELECT file_data, filename
                 FROM certificate_templates
                 WHERE stage = ?
                 LIMIT 1`,
