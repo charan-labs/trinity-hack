@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Archive,
@@ -37,14 +37,16 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { DEFAULT_HERO_PULSE, IMPLEMENTATION_TEAM, SPOC_DIRECTORY } from '../data/hackathonData';
 import { SpocInfo, TeamMember } from '../types/hackathon';
 import { AutocompleteInput } from './AutocompleteInput';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { CustomDatePicker } from './CustomDatePicker';
 import { CustomSelect } from './CustomSelect';
-import { StudentDashboard } from './StudentDashboard';
+
+const StudentDashboard = lazy(() =>
+  import('./StudentDashboard').then((m) => ({ default: m.StudentDashboard }))
+);
 import {
   AcademicOption,
   apiUrl,
@@ -705,12 +707,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
     }
   };
 
-  const handleExportShortlistedExcel = () => {
+  const handleExportShortlistedExcel = async () => {
     const shortlistedTeams = teams.filter((t) => Boolean(t.isShortlisted));
     if (shortlistedTeams.length === 0) {
       setError('No shortlisted teams available to export.');
       return;
     }
+    const XLSX = await import('xlsx');
     const sheetData = shortlistedTeams.map((t, idx) => ({
       'S.No': idx + 1,
       'Team ID': t.teamId,
@@ -801,6 +804,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
         'Individual Attendance Status': r.individualAttendanceStatus,
       }));
 
+      const XLSX = await import('xlsx');
       const ws = XLSX.utils.json_to_sheet(sheetData);
       ws['!cols'] = [
         { wch: 16 },
@@ -1316,6 +1320,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
         Status: item.status,
         'Updated At': item.updatedAt,
       }));
+      const XLSX = await import('xlsx');
       const worksheet = XLSX.utils.json_to_sheet(sheetRows);
       worksheet['!cols'] = [
         { wch: 14 },
@@ -1338,7 +1343,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
     }
   };
 
-  const handleDownloadPsSampleExcel = () => {
+  const handleDownloadPsSampleExcel = async () => {
+    const XLSX = await import('xlsx');
     const sampleRows = [
       {
         Title: 'Smart Campus Energy Optimizer',
@@ -1391,6 +1397,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
     }
 
     try {
+      const XLSX = await import('xlsx');
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array' });
       const firstSheetName = workbook.SheetNames[0];
@@ -1831,7 +1838,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
   }
 
   if (currentUser?.role === 'TEAM_LEADER') {
-    return <StudentDashboard currentUser={currentUser} onSignOut={handleSignOut} />;
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-[#F9F6F0]">
+            <Loader2 className="w-6 h-6 animate-spin text-[#E85D3F]" />
+          </div>
+        }
+      >
+        <StudentDashboard currentUser={currentUser} onSignOut={handleSignOut} />
+      </Suspense>
+    );
   }
 
   const renderPsPaginationBar = (position: 'top' | 'bottom') => (

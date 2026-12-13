@@ -234,6 +234,9 @@ function sendJson(
   const acceptEncoding = String(res.req?.headers['accept-encoding'] || '');
   const shouldGzip = status !== 204 && json.length >= 1024 && /\bgzip\b/i.test(acceptEncoding);
 
+  const isPublicGet =
+    res.req?.method === 'GET' && String(res.req?.url || '').startsWith('/api/public/');
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
@@ -242,6 +245,9 @@ function sendJson(
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    ...(isPublicGet
+      ? { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' }
+      : { 'Cache-Control': 'no-store' }),
     ...extraHeaders,
   };
 
