@@ -3973,6 +3973,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
             'Content-Type': 'application/pdf',
             'Content-Disposition': `attachment; filename="${safePdfName}"`,
             'Content-Length': String(pdfBuffer.length),
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+            'Access-Control-Allow-Methods': 'GET, OPTIONS',
           });
           res.end(pdfBuffer);
           return;
@@ -3983,6 +3986,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           'Content-Type':
             'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           'X-Pptx-Fallback': '1',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Methods': 'GET, OPTIONS',
           'Access-Control-Expose-Headers': 'X-Pptx-Fallback, Content-Type',
           'Content-Length': String(editedBuffer.length),
         });
@@ -3999,6 +4005,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         'Content-Disposition': `attachment; filename="${safeFilename}"`,
         'Content-Length': String(editedBuffer.length),
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
       });
       res.end(editedBuffer);
       return;
