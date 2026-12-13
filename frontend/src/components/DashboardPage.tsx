@@ -547,7 +547,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
         setAdminUsers(users);
         setInquiriesList(inquiries);
       } else if (me.role === 'OPERATOR') {
-        await loadProblemStatements();
+        const [inquiries] = await Promise.all([
+          fetchAdminInquiries().catch(() => [] as InquiryRecord[]),
+          loadProblemStatements(),
+        ]);
+        setInquiriesList(inquiries);
       }
       if (me.role === 'DEVELOPER') {
         const logs = await fetchAuditLogs().catch(() => [] as AuditLogEntry[]);
@@ -845,6 +849,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
     currentUser?.role === 'DEVELOPER' || currentUser?.role === 'CO-ORDINATOR';
   const canViewExtendedModules = canManageTeams || currentUser?.role === 'SPOC';
   const canViewProblems = canViewExtendedModules || currentUser?.role === 'OPERATOR';
+  const canViewInquiries = canViewExtendedModules || currentUser?.role === 'OPERATOR';
+  const canEditInquiries = canManageTeams || currentUser?.role === 'OPERATOR';
 
   useEffect(() => {
     if (!currentUser) return;
@@ -852,21 +858,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
       setActiveTab('teams');
     } else if (
       (activeTab === 'admins' ||
+        activeTab === 'attendance' ||
         activeTab === 'shortlist' ||
         activeTab === 'options' ||
         activeTab === 'pptx' ||
         activeTab === 'spocs' ||
         activeTab === 'team' ||
         activeTab === 'pulse' ||
-        activeTab === 'inquiries' ||
         activeTab === 'utm') &&
       !canViewExtendedModules
     ) {
       setActiveTab('teams');
+    } else if (activeTab === 'inquiries' && !canViewInquiries) {
+      setActiveTab('teams');
     } else if (activeTab === 'problems' && !canViewProblems) {
       setActiveTab('teams');
     }
-  }, [currentUser, activeTab, isDeveloper, canViewExtendedModules, canViewProblems]);
+  }, [currentUser, activeTab, isDeveloper, canViewExtendedModules, canViewProblems, canViewInquiries]);
 
   const hydrateTeamAttendance = useCallback(async (teamList: RegisteredTeam[]) => {
     const missing = teamList.filter((t) => t.teamAttendance === undefined);
@@ -2276,30 +2284,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('inquiries')}
-                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
-                    activeTab === 'inquiries'
-                      ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                      : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <MessageSquare className={`w-4 h-4 ${activeTab === 'inquiries' ? 'text-[#E85D3F]' : ''}`} />
-                    Inquiries
-                  </span>
-                  <span
-                    className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
-                      inquiriesList.some((i) => i.status === 'OPEN')
-                        ? 'bg-[#FCEEE9] text-[#B83B20]'
-                        : 'bg-[#EFE9DE] text-[#635B52]'
-                    }`}
-                  >
-                    {inquiriesList.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setActiveTab('utm')}
                   className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                     activeTab === 'utm'
@@ -2318,6 +2302,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
                   )}
                 </button>
               </>
+            )}
+
+            {canViewInquiries && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('inquiries')}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'inquiries'
+                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <MessageSquare className={`w-4 h-4 ${activeTab === 'inquiries' ? 'text-[#E85D3F]' : ''}`} />
+                  Inquiries
+                </span>
+                <span
+                  className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                    inquiriesList.some((i) => i.status === 'OPEN')
+                      ? 'bg-[#FCEEE9] text-[#B83B20]'
+                      : 'bg-[#EFE9DE] text-[#635B52]'
+                  }`}
+                >
+                  {inquiriesList.length}
+                </span>
+              </button>
             )}
 
             {canViewExtendedModules && (
@@ -5470,7 +5480,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
           )}
 
           {/* TAB: CONTACT INQUIRIES */}
-          {activeTab === 'inquiries' && canViewExtendedModules && (() => {
+          {activeTab === 'inquiries' && canViewInquiries && (() => {
             const q = inquirySearch.trim().toLowerCase();
             const filteredInquiries = inquiriesList.filter((inq) => {
               const matchesStatus =
@@ -5677,50 +5687,50 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
                                   >
                                     <Eye className="w-3.5 h-3.5" />
                                   </button>
+                                  {canEditInquiries && (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const nextStatus =
+                                          inq.status === 'OPEN' ? 'RESOLVED' : 'OPEN';
+                                        await updateInquiryStatus(inq.id, nextStatus);
+                                        setInquiriesList((prev) =>
+                                          prev.map((item) =>
+                                            item.id === inq.id
+                                              ? { ...item, status: nextStatus }
+                                              : item
+                                          )
+                                        );
+                                        setActionMsg(
+                                          `Marked ${inq.ticketId} as ${nextStatus}.`
+                                        );
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#2A6F5B] text-[11px] font-semibold text-[#171412] cursor-pointer"
+                                    >
+                                      {inq.status === 'OPEN' ? 'Resolve' : 'Reopen'}
+                                    </button>
+                                  )}
                                   {canManageTeams && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={async () => {
-                                          const nextStatus =
-                                            inq.status === 'OPEN' ? 'RESOLVED' : 'OPEN';
-                                          await updateInquiryStatus(inq.id, nextStatus);
-                                          setInquiriesList((prev) =>
-                                            prev.map((item) =>
-                                              item.id === inq.id
-                                                ? { ...item, status: nextStatus }
-                                                : item
-                                            )
-                                          );
-                                          setActionMsg(
-                                            `Marked ${inq.ticketId} as ${nextStatus}.`
-                                          );
-                                        }}
-                                        className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#2A6F5B] text-[11px] font-semibold text-[#171412] cursor-pointer"
-                                      >
-                                        {inq.status === 'OPEN' ? 'Resolve' : 'Reopen'}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setDeleteTarget({
-                                            title: `Delete Inquiry ${inq.ticketId}?`,
-                                            description: `This will permanently delete the inquiry from ${inq.name}.`,
-                                            onConfirm: async () => {
-                                              await deleteInquiry(inq.id);
-                                              setInquiriesList((prev) =>
-                                                prev.filter((item) => item.id !== inq.id)
-                                              );
-                                              setActionMsg(`Deleted inquiry ${inq.ticketId}.`);
-                                            },
-                                          })
-                                        }
-                                        className="p-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-[#B83B20] cursor-pointer"
-                                        title="Delete inquiry"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          title: `Delete Inquiry ${inq.ticketId}?`,
+                                          description: `This will permanently delete the inquiry from ${inq.name}.`,
+                                          onConfirm: async () => {
+                                            await deleteInquiry(inq.id);
+                                            setInquiriesList((prev) =>
+                                              prev.filter((item) => item.id !== inq.id)
+                                            );
+                                            setActionMsg(`Deleted inquiry ${inq.ticketId}.`);
+                                          },
+                                        })
+                                      }
+                                      className="p-1.5 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] hover:bg-[#F9E0D8] text-[#B83B20] cursor-pointer"
+                                      title="Delete inquiry"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
                                   )}
                                 </div>
                               </td>
@@ -5739,6 +5749,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
           {/* TAB: AES-256-GCM ENCRYPTED UTM TRACKING */}
           {activeTab === 'utm' && canViewExtendedModules && (
             <div className="space-y-6">
+              {canManageTeams && (
               <div className="paper-card rounded-2xl p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
                   <div>
@@ -5898,6 +5909,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
                   </div>
                 )}
               </div>
+              )}
 
               <div className="paper-card rounded-2xl overflow-hidden">
                 <div className="px-5 py-4 border-b border-[#E4DDD0] flex flex-wrap items-center justify-between gap-3">

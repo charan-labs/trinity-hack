@@ -575,8 +575,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
         return;
       }
-      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
-        sendJson(res, 403, { error: 'Forbidden: Only organizers can shortlist teams.' });
+      if (!isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Only Co-ordinators or Developers can modify team shortlisting.' });
         return;
       }
 
@@ -3592,11 +3592,11 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Admin/SPOC: Generate AES-256-GCM encrypted UTM tracking URL
+    // Admin/Co-ordinator: Generate AES-256-GCM encrypted UTM tracking URL
     if (req.method === 'POST' && pathname === '/api/admin/utm/generate') {
       const actor = await authenticateRequest(req);
-      if (!actor || (!isAdminOrDev(actor.role) && actor.role !== 'SPOC')) {
-        sendJson(res, 403, { error: 'Forbidden: Co-ordinator, Developer, or SPOC access required.' });
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
         return;
       }
 
@@ -3699,10 +3699,10 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Admin/SPOC: List inquiries
+    // Developer / Co-ordinator / SPOC / Operator: List inquiries
     if (req.method === 'GET' && pathname === '/api/admin/inquiries') {
       const actor = await authenticateRequest(req);
-      if (!actor || !canViewCoordinators(actor.role)) {
+      if (!actor || !canViewPortalData(actor.role)) {
         sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
         return;
       }
@@ -3726,11 +3726,11 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Admin/Co-ordinator: Update inquiry status (OPEN / RESOLVED)
+    // Developer / Co-ordinator / Operator: Update inquiry status (OPEN / RESOLVED)
     if (req.method === 'PATCH' && /^\/api\/admin\/inquiries\/\d+$/.test(pathname)) {
       const actor = await authenticateRequest(req);
-      if (!actor || !isAdminOrDev(actor.role)) {
-        sendJson(res, 403, { error: 'Forbidden: Co-ordinator or Developer access required.' });
+      if (!actor || (!isAdminOrDev(actor.role) && actor.role !== 'OPERATOR')) {
+        sendJson(res, 403, { error: 'Forbidden: Co-ordinator, Developer, or Operator edit access required.' });
         return;
       }
 
