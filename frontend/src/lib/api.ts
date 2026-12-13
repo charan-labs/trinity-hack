@@ -1,3 +1,5 @@
+import { convertPptxBytesToPdf } from './certificateGenerator';
+
 export type UserRole =
   | 'DEVELOPER'
   | 'CO-ORDINATOR'
@@ -738,6 +740,40 @@ export async function downloadCertificatePptx(certificateId: string): Promise<vo
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(objectUrl);
+}
+
+export async function downloadCertificatePdf(certificateId: string): Promise<void> {
+  const token = getAuthToken();
+  const headers = new Headers();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(
+    apiUrl(`/api/certificates/download-pdf?certificateId=${encodeURIComponent(certificateId)}`),
+    { headers }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error(
+      (payload as { error?: string }).error || `Failed to download PDF (${res.status})`
+    );
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/pdf')) {
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = `${certificateId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(objectUrl);
+    return;
+  }
+
+  const pptxBuffer = await res.arrayBuffer();
+  await convertPptxBytesToPdf(new Uint8Array(pptxBuffer), `${certificateId}.pdf`);
 }
 
 export async function updateTeamAttendance(

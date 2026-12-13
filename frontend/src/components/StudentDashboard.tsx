@@ -24,6 +24,7 @@ import {
   addTeamMember,
   AuthUser,
   deleteTeamMember,
+  downloadCertificatePdf,
   downloadCertificatePptx,
   fetchPublicProblemStatements,
   fetchRegistrationOptions,
@@ -1271,10 +1272,26 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                                 )
                               );
                             }}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#171412] hover:bg-[#3A3530] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             Download PPTX
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadCertificatePdf(cert.certificateId).catch((err) =>
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to convert certificate PPTX to PDF.'
+                                )
+                              );
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download PDF
                           </button>
                         </div>
                       </div>

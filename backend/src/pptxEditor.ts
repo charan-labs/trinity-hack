@@ -1,4 +1,11 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
+
+const execFileAsync = promisify(execFile);
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -195,4 +202,43 @@ export function editPptxPlaceholders(
   }
 
   return Buffer.concat([...outputChunks, newCdBuffer, newEocd]);
+}
+
+/**
+ * Converts an edited PPTX buffer to PDF using LibreOffice (`soffice`) if installed.
+ * Returns null when LibreOffice is unavailable so the caller can use client-side conversion.
+ */
+export async function convertPptxToPdfIfAvailable(pptxBuffer: Buffer): Promise<Buffer | null> {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          'soffice',
+          'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
+          'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe',
+        ]
+      : ['soffice', 'libreoffice'];
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'th-pptx-'));
+  const pptxPath = path.join(tmpDir, 'certificate.pptx');
+  const pdfPath = path.join(tmpDir, 'certificate.pdf');
+
+  try {
+    await fs.writeFile(pptxPath, pptxBuffer);
+    for (const bin of candidates) {
+      try {
+        await execFileAsync(
+          bin,
+          ['--headless', '--norestore', '--convert-to', 'pdf', '--outdir', tmpDir, pptxPath],
+          { timeout: 30000 }
+        );
+        const pdfBuf = await fs.readFile(pdfPath);
+        if (pdfBuf.length > 0) return pdfBuf;
+      } catch {
+        // Try next binary candidate
+      }
+    }
+    return null;
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
 }

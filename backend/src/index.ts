@@ -11,7 +11,7 @@ import {
   recordAuditLog,
 } from './db.js';
 import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth.js';
-import { editPptxPlaceholders } from './pptxEditor.js';
+import { convertPptxToPdfIfAvailable, editPptxPlaceholders } from './pptxEditor.js';
 import { seedProtectedDeveloper } from './seed.js';
 import {
   RATE_LIMIT_CONFIG,
@@ -3890,8 +3890,12 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Download personalized certificate as edited PPTX (preserving template design & layout)
-    if (req.method === 'GET' && pathname === '/api/certificates/download-pptx') {
+    // Download personalized certificate as edited PPTX or PDF (preserving template design & layout)
+    if (
+      req.method === 'GET' &&
+      (pathname === '/api/certificates/download-pptx' ||
+        pathname === '/api/certificates/download-pdf')
+    ) {
       const actor = await authenticateRequest(req);
       if (!actor) {
         sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
@@ -3957,6 +3961,34 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         String(certRow.participant_name).toUpperCase(),
         String(certRow.certificate_id)
       );
+
+      if (pathname === '/api/certificates/download-pdf') {
+        const pdfBuffer = await convertPptxToPdfIfAvailable(editedBuffer);
+        if (pdfBuffer) {
+          const safePdfName = sanitizeDownloadFilename(
+            `${String(certRow.certificate_id)}.pdf`,
+            'certificate.pdf'
+          );
+          res.writeHead(200, {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `attachment; filename="${safePdfName}"`,
+            'Content-Length': String(pdfBuffer.length),
+          });
+          res.end(pdfBuffer);
+          return;
+        }
+
+        // Server has no LibreOffice binary; return edited PPTX bytes for client-side PPTX-to-PDF conversion
+        res.writeHead(200, {
+          'Content-Type':
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          'X-Pptx-Fallback': '1',
+          'Access-Control-Expose-Headers': 'X-Pptx-Fallback, Content-Type',
+          'Content-Length': String(editedBuffer.length),
+        });
+        res.end(editedBuffer);
+        return;
+      }
 
       const safeFilename = sanitizeDownloadFilename(
         `${String(certRow.certificate_id)}.pptx`,

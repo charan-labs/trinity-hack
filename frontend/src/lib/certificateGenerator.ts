@@ -328,9 +328,9 @@ export async function downloadCertificateAsPdf(
   const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
   const jpegBytes = base64ToUint8Array(jpegDataUrl);
 
-  // Build single-page landscape A4 PDF (841.89 x 595.28 pt)
+  // Match PDF page aspect ratio to the slide/image aspect ratio
   const pageW = 841.89;
-  const pageH = 595.28;
+  const pageH = Number(((pageW * canvas.height) / canvas.width).toFixed(2));
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -390,4 +390,325 @@ export async function downloadCertificateAsPdf(
   const url = URL.createObjectURL(pdfBlob);
   downloadDataUrl(url, filename);
   setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
+async function unzipPptxEntries(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+  const entries = new Map<string, Uint8Array>();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder('utf-8');
+
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return entries;
+
+  const cdSize = view.getUint32(eocdOffset + 12, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  let pos = cdOffset;
+  const end = cdOffset + cdSize;
+
+  while (pos + 46 <= end && pos + 46 <= bytes.length) {
+    if (view.getUint32(pos, true) !== 0x02014b50) break;
+    const compressionMethod = view.getUint16(pos + 10, true);
+    const compressedSize = view.getUint32(pos + 20, true);
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const localHeaderOffset = view.getUint32(pos + 42, true);
+    const entryName = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    const needed =
+      entryName === 'ppt/presentation.xml' ||
+      entryName === 'ppt/slides/slide1.xml' ||
+      entryName === 'ppt/slides/_rels/slide1.xml.rels' ||
+      entryName.startsWith('ppt/media/');
+    if (!needed || localHeaderOffset + 30 > bytes.length) continue;
+
+    const lNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    const slice = bytes.subarray(dataStart, dataStart + compressedSize);
+
+    if (compressionMethod === 0) {
+      entries.set(entryName, slice);
+    } else if (compressionMethod === 8) {
+      entries.set(entryName, await inflateRawBytes(slice));
+    }
+  }
+  return entries;
+}
+
+function uint8ToDataUrl(bytes: Uint8Array, name: string): string {
+  const lower = name.toLowerCase();
+  const mime = lower.endsWith('.png')
+    ? 'image/png'
+    : lower.endsWith('.webp')
+      ? 'image/webp'
+      : lower.endsWith('.svg')
+        ? 'image/svg+xml'
+        : 'image/jpeg';
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
+function findFirstByLocalName(root: Element, localName: string): Element | null {
+  const stack: Element[] = [root];
+  while (stack.length > 0) {
+    const cur = stack.shift()!;
+    if (cur.localName === localName) return cur;
+    for (let i = 0; i < cur.children.length; i++) {
+      stack.push(cur.children[i]);
+    }
+  }
+  return null;
+}
+
+function findAllByLocalName(root: Element, localName: string): Element[] {
+  const result: Element[] = [];
+  const walk = (el: Element) => {
+    for (let i = 0; i < el.children.length; i++) {
+      const child = el.children[i];
+      if (child.localName === localName) result.push(child);
+      walk(child);
+    }
+  };
+  walk(root);
+  return result;
+}
+
+export async function convertPptxBytesToPdf(
+  pptxBytes: Uint8Array,
+  pdfFilename: string
+): Promise<void> {
+  const entries = await unzipPptxEntries(pptxBytes);
+  const decoder = new TextDecoder('utf-8');
+  const parser = new DOMParser();
+
+  // 1. Read slide dimensions from ppt/presentation.xml
+  let slideCx = 14630400;
+  let slideCy = 9753600;
+  const presBytes = entries.get('ppt/presentation.xml');
+  if (presBytes) {
+    const presDoc = parser.parseFromString(decoder.decode(presBytes), 'application/xml');
+    const sldSz = findFirstByLocalName(presDoc.documentElement, 'sldSz');
+    if (sldSz) {
+      const cx = Number(sldSz.getAttribute('cx'));
+      const cy = Number(sldSz.getAttribute('cy'));
+      if (cx > 0 && cy > 0) {
+        slideCx = cx;
+        slideCy = cy;
+      }
+    }
+  }
+
+  // 2. Map relationship IDs to media entries
+  const relMap = new Map<string, string>();
+  const relsBytes = entries.get('ppt/slides/_rels/slide1.xml.rels');
+  if (relsBytes) {
+    const relsDoc = parser.parseFromString(decoder.decode(relsBytes), 'application/xml');
+    const relEls = findAllByLocalName(relsDoc.documentElement, 'Relationship');
+    for (const rel of relEls) {
+      const id = rel.getAttribute('Id');
+      const target = rel.getAttribute('Target');
+      if (id && target) {
+        const normalized = target.replace(/^\.\.\//, 'ppt/');
+        relMap.set(id, normalized);
+      }
+    }
+  }
+
+  const slideBytes = entries.get('ppt/slides/slide1.xml');
+  if (!slideBytes) {
+    throw new Error('Slide XML not found inside PPTX.');
+  }
+
+  const slideDoc = parser.parseFromString(decoder.decode(slideBytes), 'application/xml');
+  const spTree = findFirstByLocalName(slideDoc.documentElement, 'spTree');
+  if (!spTree) {
+    throw new Error('Slide shape tree not found.');
+  }
+
+  // Preload all referenced images
+  const imageCache = new Map<string, HTMLImageElement>();
+  for (const [, targetPath] of relMap.entries()) {
+    const mediaBytes = entries.get(targetPath);
+    if (mediaBytes) {
+      try {
+        const img = await loadHtmlImage(uint8ToDataUrl(mediaBytes, targetPath));
+        imageCache.set(targetPath, img);
+      } catch {
+        // Ignore unrenderable media
+      }
+    }
+  }
+
+  const width = 2400;
+  const height = Math.round((width * slideCy) / slideCx);
+  const scaleX = width / slideCx;
+  const scaleY = height / slideCy;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable.');
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+
+  // 3. Render every <p:pic> and <p:sp> in exact slide z-order
+  for (let i = 0; i < spTree.children.length; i++) {
+    const node = spTree.children[i];
+    if (node.localName !== 'pic' && node.localName !== 'sp') continue;
+
+    const spPr = findFirstByLocalName(node, 'spPr');
+    const xfrm = spPr ? findFirstByLocalName(spPr, 'xfrm') : null;
+    const off = xfrm ? findFirstByLocalName(xfrm, 'off') : null;
+    const ext = xfrm ? findFirstByLocalName(xfrm, 'ext') : null;
+    if (!off || !ext) continue;
+
+    const x = Number(off.getAttribute('x') || 0) * scaleX;
+    const y = Number(off.getAttribute('y') || 0) * scaleY;
+    const w = Number(ext.getAttribute('cx') || 0) * scaleX;
+    const h = Number(ext.getAttribute('cy') || 0) * scaleY;
+    const rotDeg = Number(xfrm?.getAttribute('rot') || 0) / 60000;
+
+    if (node.localName === 'pic') {
+      const blip = findFirstByLocalName(node, 'blip');
+      const rId =
+        blip?.getAttribute('r:embed') ||
+        blip?.getAttributeNS(
+          'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+          'embed'
+        );
+      const targetPath = rId ? relMap.get(rId) : undefined;
+      const img = targetPath ? imageCache.get(targetPath) : undefined;
+      if (img && w > 0 && h > 0) {
+        ctx.save();
+        if (rotDeg) {
+          ctx.translate(x + w / 2, y + h / 2);
+          ctx.rotate((rotDeg * Math.PI) / 180);
+          ctx.drawImage(img, -w / 2, -h / 2, w, h);
+        } else {
+          ctx.drawImage(img, x, y, w, h);
+        }
+        ctx.restore();
+      }
+      continue;
+    }
+
+    // <p:sp> shape + text body
+    if (spPr) {
+      const solidFill = findFirstByLocalName(spPr, 'solidFill');
+      const srgb = solidFill ? findFirstByLocalName(solidFill, 'srgbClr') : null;
+      if (srgb) {
+        ctx.fillStyle = `#${srgb.getAttribute('val') || '000000'}`;
+        ctx.fillRect(x, y, w, h);
+      }
+    }
+
+    const txBody = findFirstByLocalName(node, 'txBody');
+    if (!txBody) continue;
+
+    const bodyPr = findFirstByLocalName(txBody, 'bodyPr');
+    const padL = Number(bodyPr?.getAttribute('lIns') ?? 91440) * scaleX;
+    const padR = Number(bodyPr?.getAttribute('rIns') ?? 91440) * scaleX;
+    const padT = Number(bodyPr?.getAttribute('tIns') ?? 45720) * scaleY;
+    const maxTextW = Math.max(20, w - padL - padR);
+
+    const paragraphs = findAllByLocalName(txBody, 'p');
+    let curY = y + padT;
+
+    for (const p of paragraphs) {
+      const pPr = findFirstByLocalName(p, 'pPr');
+      const algn = pPr?.getAttribute('algn') || 'l';
+      const defRPr = pPr ? findFirstByLocalName(pPr, 'defRPr') : null;
+      const runs = findAllByLocalName(p, 'r');
+      if (runs.length === 0) {
+        curY += 18 * scaleY * 12700;
+        continue;
+      }
+
+      // Collect styled segments for this paragraph
+      const segments: Array<{
+        text: string;
+        fontPx: number;
+        bold: boolean;
+        italic: boolean;
+        color: string;
+        fontFamily: string;
+      }> = [];
+
+      for (const r of runs) {
+        const rPr = findFirstByLocalName(r, 'rPr') || defRPr;
+        const tEl = findFirstByLocalName(r, 't');
+        const text = tEl?.textContent || '';
+        if (!text) continue;
+
+        const sz = Number(rPr?.getAttribute('sz') || defRPr?.getAttribute('sz') || 1800);
+        const fontPx = Math.max(8, (sz / 100) * 12700 * scaleY);
+        const bold = rPr?.getAttribute('b') === '1';
+        const italic = rPr?.getAttribute('i') === '1';
+        const clr = rPr ? findFirstByLocalName(rPr, 'srgbClr') : null;
+        const color = clr ? `#${clr.getAttribute('val') || '171412'}` : '#171412';
+        const latin = rPr ? findFirstByLocalName(rPr, 'latin') : null;
+        const typeface = latin?.getAttribute('typeface') || 'Georgia, serif';
+        const fontFamily = `"${typeface}", Georgia, "Times New Roman", serif`;
+
+        segments.push({ text, fontPx, bold, italic, color, fontFamily });
+      }
+
+      if (segments.length === 0) continue;
+
+      const primary = segments[0];
+      const fullText = segments.map((s) => s.text).join('');
+      const lineH = primary.fontPx * 1.24;
+
+      ctx.font = `${primary.italic ? 'italic ' : ''}${primary.bold ? '700' : '400'} ${primary.fontPx}px ${primary.fontFamily}`;
+      ctx.fillStyle = primary.color;
+      ctx.textBaseline = 'top';
+
+      // Word-wrap paragraph cleanly within shape width
+      const words = fullText.split(/(\s+)/);
+      const lines: string[] = [];
+      let line = '';
+      for (const word of words) {
+        const test = line + word;
+        if (line && ctx.measureText(test.trimEnd()).width > maxTextW) {
+          lines.push(line.trimEnd());
+          line = word.trimStart();
+        } else {
+          line = test;
+        }
+      }
+      if (line.trim()) lines.push(line.trimEnd());
+
+      for (const ln of lines) {
+        let drawX = x + padL;
+        if (algn === 'ctr') {
+          ctx.textAlign = 'center';
+          drawX = x + padL + maxTextW / 2;
+        } else if (algn === 'r') {
+          ctx.textAlign = 'right';
+          drawX = x + w - padR;
+        } else {
+          ctx.textAlign = 'left';
+        }
+        ctx.fillText(ln, drawX, curY, maxTextW);
+        curY += lineH;
+      }
+    }
+  }
+
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+  await downloadCertificateAsPdf(dataUrl, pdfFilename);
 }

@@ -67,6 +67,7 @@ import {
   deleteOfficialIdeaPpt,
   deleteProblemStatement,
   deleteRegistrationOption,
+  downloadCertificatePdf,
   downloadCertificatePptx,
   EligibleCertificateParticipant,
   fetchAdminProblemStatements,
@@ -3941,22 +3942,40 @@ export const DashboardPage: React.FC = () => {
                               </td>
                               <td className="py-3.5 px-4 text-right whitespace-nowrap">
                                 {p.hasCertificate ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void downloadCertificatePptx(p.certificateId).catch((err) =>
-                                        setError(
-                                          err instanceof Error
-                                            ? err.message
-                                            : 'Unable to download PPTX certificate.'
-                                        )
-                                      );
-                                    }}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
-                                  >
-                                    <Download className="w-3 h-3" />
-                                    Download PPTX
-                                  </button>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void downloadCertificatePptx(p.certificateId).catch((err) =>
+                                          setError(
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Unable to download PPTX certificate.'
+                                          )
+                                        );
+                                      }}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#171412] hover:bg-[#3A3530] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      PPTX
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        void downloadCertificatePdf(p.certificateId).catch((err) =>
+                                          setError(
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Unable to convert PPTX to PDF.'
+                                          )
+                                        );
+                                      }}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      PDF
+                                    </button>
+                                  </div>
                                 ) : (
                                   <span className="text-[11px] text-[#8C8275]">—</span>
                                 )}
