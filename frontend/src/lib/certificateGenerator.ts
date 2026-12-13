@@ -27,13 +27,10 @@ async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Browser DecompressionStream is unavailable.');
   }
-  const ds = new DecompressionStream('deflate-raw');
-  const writer = ds.writable.getWriter();
   const copy = new Uint8Array(compressed.byteLength);
   copy.set(compressed);
-  await writer.write(copy);
-  await writer.close();
-  const ab = await new Response(ds.readable).arrayBuffer();
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const ab = await new Response(stream).arrayBuffer();
   return new Uint8Array(ab);
 }
 
@@ -135,11 +132,27 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function renderCertificatePng(
-  base64Pptx: string,
+export interface PreparedCertificateTemplate {
+  bgImg: HTMLImageElement | null;
+}
+
+export async function preparePptxTemplate(
+  base64Pptx: string
+): Promise<PreparedCertificateTemplate> {
+  const parsed = await extractPptxAssets(base64Pptx);
+  if (!parsed.backgroundDataUrl) return { bgImg: null };
+  try {
+    const bgImg = await loadHtmlImage(parsed.backgroundDataUrl);
+    return { bgImg };
+  } catch {
+    return { bgImg: null };
+  }
+}
+
+export async function renderCertificateFromTemplate(
+  prepared: PreparedCertificateTemplate,
   input: CertificateRenderInput
 ): Promise<string> {
-  const parsed = await extractPptxAssets(base64Pptx);
   const width = 1600;
   const height = 1131;
 
@@ -149,20 +162,15 @@ export async function renderCertificatePng(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context is unavailable.');
 
-  if (parsed.backgroundDataUrl) {
-    try {
-      const bgImg = await loadHtmlImage(parsed.backgroundDataUrl);
-      ctx.drawImage(bgImg, 0, 0, width, height);
-    } catch {
-      drawFallbackFrame(ctx, width, height, input);
-    }
+  if (prepared.bgImg) {
+    ctx.drawImage(prepared.bgImg, 0, 0, width, height);
   } else {
     drawFallbackFrame(ctx, width, height, input);
   }
 
   // Personalized overlay card / typography centered cleanly
   const stageLabel = input.stage === 'FINAL' ? 'FINAL ROUND' : 'PRE-FINAL ROUND';
-  const hasOverlayBg = Boolean(parsed.backgroundDataUrl);
+  const hasOverlayBg = Boolean(prepared.bgImg);
 
   if (hasOverlayBg) {
     // Subtle translucent readability band so any PPTX background stays crisp
@@ -215,12 +223,20 @@ export async function renderCertificatePng(
     width - 420
   );
 
-  // Unique Certificate ID & Date Footer
+  // Unique Certificate ID Footer
   ctx.fillStyle = '#171412';
   ctx.font = '700 20px "JetBrains Mono", monospace';
   ctx.fillText(`CERTIFICATE ID: ${input.certificateId}`, width / 2, 755);
 
-  return canvas.toDataURL('image/png');
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+export async function renderCertificatePng(
+  base64Pptx: string,
+  input: CertificateRenderInput
+): Promise<string> {
+  const prepared = await preparePptxTemplate(base64Pptx);
+  return renderCertificateFromTemplate(prepared, input);
 }
 
 function drawFallbackFrame(

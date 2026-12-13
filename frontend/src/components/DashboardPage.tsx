@@ -46,7 +46,8 @@ import { StudentDashboard } from './StudentDashboard';
 import {
   downloadCertificateAsPdf,
   downloadDataUrl,
-  renderCertificatePng,
+  preparePptxTemplate,
+  renderCertificateFromTemplate,
 } from '../lib/certificateGenerator';
 import {
   AcademicOption,
@@ -716,6 +717,7 @@ export const DashboardPage: React.FC = () => {
         allocateCertificateIds(certStage, selectedCertKeys),
       ]);
 
+      const preparedTemplate = await preparePptxTemplate(tplData.fileData);
       const renderedItems: Array<{
         certificateId: string;
         teamId: string;
@@ -729,7 +731,7 @@ export const DashboardPage: React.FC = () => {
 
       const newPreviewEntries: Record<string, string> = {};
       for (const alloc of allocations) {
-        const pngDataUrl = await renderCertificatePng(tplData.fileData, {
+        const certDataUrl = await renderCertificateFromTemplate(preparedTemplate, {
           participantName: alloc.participantName,
           participantRole: alloc.participantRole,
           teamName: alloc.teamName,
@@ -739,9 +741,9 @@ export const DashboardPage: React.FC = () => {
         });
         renderedItems.push({
           ...alloc,
-          imageData: pngDataUrl,
+          imageData: certDataUrl,
         });
-        newPreviewEntries[`${certStage}:${alloc.participantKey}`] = pngDataUrl;
+        newPreviewEntries[`${certStage}:${alloc.participantKey}`] = certDataUrl;
       }
 
       await publishCertificates(certStage, renderedItems);
