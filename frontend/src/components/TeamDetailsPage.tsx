@@ -180,15 +180,15 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
       setData((curr) =>
         curr
           ? {
-              ...curr,
-              team: {
-                ...curr.team,
-                teamAttendance: res.teamAttendance,
-                leaderAttendance: res.leaderAttendance,
-                attendanceUpdatedAt: res.attendanceUpdatedAt,
-                attendanceUpdatedBy: res.attendanceUpdatedBy,
-              },
-            }
+            ...curr,
+            team: {
+              ...curr.team,
+              teamAttendance: res.teamAttendance,
+              leaderAttendance: res.leaderAttendance,
+              attendanceUpdatedAt: res.attendanceUpdatedAt,
+              attendanceUpdatedBy: res.attendanceUpdatedBy,
+            },
+          }
           : curr
       );
     } catch (err) {
@@ -235,11 +235,10 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
 
         {!attendanceOpen && (
           <div
-            className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-xs font-semibold ${
-              attendanceWindow === 'UPCOMING'
+            className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-xs font-semibold ${attendanceWindow === 'UPCOMING'
                 ? 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
                 : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
-            }`}
+              }`}
           >
             {attendanceWindow === 'UPCOMING' ? (
               <Clock className="w-4 h-4 shrink-0" />
@@ -269,9 +268,8 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
             </div>
             <p className="text-xs text-[#635B52] mt-0.5">
               {data.team.attendanceUpdatedAt
-                ? `Last updated ${new Date(data.team.attendanceUpdatedAt).toLocaleString('en-IN')}${
-                    data.team.attendanceUpdatedBy ? ` by ${data.team.attendanceUpdatedBy}` : ''
-                  }`
+                ? `Last updated ${new Date(data.team.attendanceUpdatedAt).toLocaleString('en-IN')}${data.team.attendanceUpdatedBy ? ` by ${data.team.attendanceUpdatedBy}` : ''
+                }`
                 : 'Select Team Present to enable individual attendance marking.'}
             </p>
           </div>
@@ -282,11 +280,10 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                 type="button"
                 disabled={savingAttendance || !attendanceOpen}
                 onClick={() => void handleAttendanceUpdate({ teamAttendance: 'PRESENT' })}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                  teamAtt === 'PRESENT'
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${teamAtt === 'PRESENT'
                     ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
                     : 'text-[#635B52] hover:text-[#171412]'
-                }`}
+                  }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Team Present
@@ -295,11 +292,10 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                 type="button"
                 disabled={savingAttendance || !attendanceOpen}
                 onClick={() => void handleAttendanceUpdate({ teamAttendance: 'ABSENT' })}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                  teamAtt === 'ABSENT'
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${teamAtt === 'ABSENT'
                     ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
                     : 'text-[#635B52] hover:text-[#171412]'
-                }`}
+                  }`}
               >
                 <XCircle className="w-3.5 h-3.5" />
                 Team Absent
@@ -337,9 +333,8 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
           </div>
 
           <div
-            className={`divide-y divide-[#EFE9DE] rounded-2xl border border-[#E4DDD0] overflow-hidden bg-[#FFFDF9] transition-opacity ${
-              canMarkAttendance && !individualEnabled ? 'opacity-70' : ''
-            }`}
+            className={`divide-y divide-[#EFE9DE] rounded-2xl border border-[#E4DDD0] overflow-hidden bg-[#FFFDF9] transition-opacity ${canMarkAttendance && !individualEnabled ? 'opacity-70' : ''
+              }`}
           >
             {/* Team Leader Row */}
             <div className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -362,11 +357,10 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                     type="button"
                     disabled={savingAttendance || !individualEnabled}
                     onClick={() => void handleAttendanceUpdate({ leaderAttendance: 'PRESENT' })}
-                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                      leaderAtt === 'PRESENT'
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${leaderAtt === 'PRESENT'
                         ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
                         : 'text-[#635B52] hover:text-[#171412]'
-                    }`}
+                      }`}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Present
@@ -375,11 +369,10 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                     type="button"
                     disabled={savingAttendance || !individualEnabled}
                     onClick={() => void handleAttendanceUpdate({ leaderAttendance: 'ABSENT' })}
-                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                      leaderAtt === 'ABSENT'
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${leaderAtt === 'ABSENT'
                         ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
                         : 'text-[#635B52] hover:text-[#171412]'
-                    }`}
+                      }`}
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     Absent
@@ -428,11 +421,10 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                             memberAttendances: [{ memberId: m.id, attendance: 'PRESENT' }],
                           })
                         }
-                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                          memberAtt === 'PRESENT'
+                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${memberAtt === 'PRESENT'
                             ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
                             : 'text-[#635B52] hover:text-[#171412]'
-                        }`}
+                          }`}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Present
@@ -445,11 +437,10 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                             memberAttendances: [{ memberId: m.id, attendance: 'ABSENT' }],
                           })
                         }
-                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                          memberAtt === 'ABSENT'
+                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${memberAtt === 'ABSENT'
                             ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
                             : 'text-[#635B52] hover:text-[#171412]'
-                        }`}
+                          }`}
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         Absent
@@ -810,9 +801,8 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
             {/* 5. Project PDF Viewer */}
             <section
               ref={pdfContainerRef}
-              className={`paper-card rounded-2xl overflow-hidden flex flex-col ${
-                isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-[#FFFDF9]' : ''
-              }`}
+              className={`paper-card rounded-2xl overflow-hidden flex flex-col ${isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-[#FFFDF9]' : ''
+                }`}
             >
               <div className="px-6 py-4 border-b border-[#E4DDD0] bg-[#FAF7F2]/90 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
