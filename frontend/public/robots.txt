@@ -1,4 +1,13 @@
+# TRINITY HACK 2026 — Official Hackathon Portal
+# Trinity College of Engineering and Technology (Autonomous), Peddapalli
+# Website: https://trinity-hack.web.app/
+
 User-agent: *
 Allow: /
+Disallow: /api/
 
+User-agent: Googlebot
+Allow: /
+
+Host: https://trinity-hack.web.app
 Sitemap: https://trinity-hack.web.app/sitemap.xml
