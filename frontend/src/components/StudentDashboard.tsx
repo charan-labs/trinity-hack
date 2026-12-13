@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -10,7 +10,6 @@ import {
   LogOut,
   Plus,
   RefreshCw,
-  Search,
   Send,
   Trash2,
   UserPlus,
@@ -77,9 +76,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   // Project submission state
   const [publishedProblems, setPublishedProblems] = useState<ProblemStatementRecord[]>([]);
-  const [psIdInput, setPsIdInput] = useState('');
+  const [psIdChars, setPsIdChars] = useState<string[]>(() => Array(11).fill(''));
+  const psBoxRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [psLookupError, setPsLookupError] = useState<string | null>(null);
-  const [psSearchQuery, setPsSearchQuery] = useState('');
   const [selectedPsId, setSelectedPsId] = useState('');
   const [proposedSolution, setProposedSolution] = useState('');
   const [pdfFileName, setPdfFileName] = useState('');
@@ -117,7 +116,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
       if (profile.submission) {
         setSelectedPsId(profile.submission.psId);
-        setPsIdInput(profile.submission.psId);
+        const clean = profile.submission.psId
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .toUpperCase()
+          .slice(0, 11);
+        setPsIdChars(Array.from({ length: 11 }, (_, i) => clean[i] || ''));
         setProposedSolution(profile.submission.proposedSolution);
       }
     } catch (err) {
@@ -144,52 +147,147 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     void loadStudentData();
   }, [loadStudentData]);
 
-  const filteredPublishedProblems = useMemo(() => {
-    const q = psSearchQuery.trim().toLowerCase();
-    const list = !q
-      ? [...publishedProblems]
-      : publishedProblems.filter(
-          (ps) =>
-            ps.psId.toLowerCase().includes(q) ||
-            ps.title.toLowerCase().includes(q) ||
-            ps.domain.toLowerCase().includes(q) ||
-            ps.category.toLowerCase().includes(q)
-        );
-    return list.sort((a, b) =>
-      a.psId.localeCompare(b.psId, undefined, { numeric: true })
-    );
-  }, [publishedProblems, psSearchQuery]);
-
   const selectedProblemObj = useMemo(
     () => publishedProblems.find((ps) => ps.psId === selectedPsId) ?? null,
     [publishedProblems, selectedPsId]
   );
 
+  const setCharsFromPsId = (psId: string) => {
+    const clean = psId
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(0, 11);
+    setPsIdChars(Array.from({ length: 11 }, (_, i) => clean[i] || ''));
+  };
+
+  const handlePsBoxChange = (idx: number, rawVal: string) => {
+    const cleaned = rawVal.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (!cleaned) {
+      setPsIdChars((prev) => {
+        const next = [...prev];
+        next[idx] = '';
+        return next;
+      });
+      if (psLookupError) setPsLookupError(null);
+      return;
+    }
+
+    if (cleaned.length > 1) {
+      const startIdx = cleaned.length >= 8 ? 0 : idx;
+      setPsIdChars((prev) => {
+        const next = [...prev];
+        for (let i = 0; i < cleaned.length && startIdx + i < 11; i++) {
+          next[startIdx + i] = cleaned[i];
+        }
+        return next;
+      });
+      const focusIdx = Math.min(10, startIdx + cleaned.length);
+      psBoxRefs.current[focusIdx]?.focus();
+    } else {
+      setPsIdChars((prev) => {
+        const next = [...prev];
+        next[idx] = cleaned;
+        return next;
+      });
+      if (idx < 10) {
+        psBoxRefs.current[idx + 1]?.focus();
+      }
+    }
+    if (psLookupError) setPsLookupError(null);
+  };
+
+  const handlePsBoxKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSelectByPsId();
+      return;
+    }
+    if (e.key === 'Backspace') {
+      if (psIdChars[idx]) {
+        e.preventDefault();
+        setPsIdChars((prev) => {
+          const next = [...prev];
+          next[idx] = '';
+          return next;
+        });
+      } else if (idx > 0) {
+        e.preventDefault();
+        setPsIdChars((prev) => {
+          const next = [...prev];
+          next[idx - 1] = '';
+          return next;
+        });
+        psBoxRefs.current[idx - 1]?.focus();
+      }
+      if (psLookupError) setPsLookupError(null);
+      return;
+    }
+    if (e.key === 'ArrowLeft' && idx > 0) {
+      e.preventDefault();
+      psBoxRefs.current[idx - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && idx < 10) {
+      e.preventDefault();
+      psBoxRefs.current[idx + 1]?.focus();
+    }
+  };
+
+  const handlePsBoxPaste = (idx: number, e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasted = e.clipboardData
+      .getData('text')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase();
+    if (!pasted) return;
+    const startIdx = pasted.length >= 8 ? 0 : idx;
+    setPsIdChars((prev) => {
+      const next = [...prev];
+      for (let i = 0; i < pasted.length && startIdx + i < 11; i++) {
+        next[startIdx + i] = pasted[i];
+      }
+      return next;
+    });
+    if (psLookupError) setPsLookupError(null);
+    const focusIdx = Math.min(10, startIdx + pasted.length - 1);
+    psBoxRefs.current[focusIdx]?.focus();
+  };
+
   const handleSelectByPsId = () => {
-    const raw = psIdInput.trim();
-    if (!raw) {
+    const joinedClean = psIdChars.join('').trim();
+    if (!joinedClean) {
       setPsLookupError('Please enter a Problem Statement ID.');
       return;
     }
-    const normalized = raw.toUpperCase();
-    const numericOnly = /^\d+$/.test(raw) ? raw.padStart(3, '0') : null;
+
+    const formattedFull =
+      psIdChars.slice(0, 6).every(Boolean) &&
+      psIdChars.slice(6, 8).every(Boolean) &&
+      psIdChars.slice(8, 11).every(Boolean)
+        ? `${psIdChars.slice(0, 6).join('')}-${psIdChars.slice(6, 8).join('')}-${psIdChars
+            .slice(8, 11)
+            .join('')}`
+        : joinedClean;
+
+    const numericOnly = /^\d+$/.test(joinedClean) ? joinedClean.padStart(3, '0') : null;
     const match =
-      publishedProblems.find((ps) => ps.psId.toUpperCase() === normalized) ??
+      publishedProblems.find((ps) => ps.psId.toUpperCase() === formattedFull) ??
+      publishedProblems.find(
+        (ps) => ps.psId.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() === joinedClean
+      ) ??
       (numericOnly
         ? publishedProblems.find(
             (ps) =>
               ps.psId.toUpperCase().endsWith(`-${numericOnly}`) ||
-              ps.psId.toUpperCase().endsWith(`-${raw}`)
+              ps.psId.toUpperCase().endsWith(`-${joinedClean}`)
           )
         : undefined);
 
     if (!match) {
-      setPsLookupError(`No published Problem Statement found for "${raw}".`);
+      setPsLookupError(`No published Problem Statement found for "${formattedFull}".`);
       return;
     }
 
     setSelectedPsId(match.psId);
-    setPsIdInput(match.psId);
+    setCharsFromPsId(match.psId);
     setPsLookupError(null);
   };
 
@@ -737,7 +835,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                                 Select Problem Statement *
                               </h2>
                               <p className="text-xs text-[#635B52]">
-                                Enter your PS ID directly or search and choose a published challenge.
+                                Enter your PS ID to select a published challenge.
                               </p>
                             </div>
                           </div>
@@ -748,40 +846,101 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           )}
                         </div>
 
-                        {/* Quick Select by PS ID */}
-                        <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5 space-y-2">
-                          <label
-                            htmlFor="ps-id-quick-input"
-                            className="block font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]"
-                          >
-                            Enter PS ID
-                          </label>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <input
-                              id="ps-id-quick-input"
-                              type="text"
-                              value={psIdInput}
-                              onChange={(e) => {
-                                setPsIdInput(e.target.value.toUpperCase());
-                                if (psLookupError) setPsLookupError(null);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleSelectByPsId();
-                                }
-                              }}
-                              placeholder="e.g. TH2K26-PS-265 or 265"
-                              className="flex-1 px-3.5 py-2 text-sm font-mono-code rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
-                            />
+                        {/* Quick Select by PS ID (OTP-style character boxes) */}
+                        <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                              Enter PS ID
+                            </span>
+                            <span className="font-mono-code text-[10px] text-[#8C8275]">
+                              Format: TH2K26 - PS - 265
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                            {/* Group 1: 6 chars (e.g. TH2K26) */}
+                            <div className="flex items-center gap-1">
+                              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                                <input
+                                  key={idx}
+                                  ref={(el) => {
+                                    psBoxRefs.current[idx] = el;
+                                  }}
+                                  type="text"
+                                  inputMode="text"
+                                  maxLength={1}
+                                  aria-label={`PS ID character ${idx + 1}`}
+                                  value={psIdChars[idx]}
+                                  onChange={(e) => handlePsBoxChange(idx, e.target.value)}
+                                  onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
+                                  onPaste={(e) => handlePsBoxPaste(idx, e)}
+                                  onFocus={(e) => e.target.select()}
+                                  className="w-7 h-9 sm:w-8 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/20 transition-all"
+                                />
+                              ))}
+                            </div>
+
+                            <span className="font-mono-code font-bold text-sm text-[#8C8275] px-0.5">
+                              -
+                            </span>
+
+                            {/* Group 2: 2 chars (e.g. PS) */}
+                            <div className="flex items-center gap-1">
+                              {[6, 7].map((idx) => (
+                                <input
+                                  key={idx}
+                                  ref={(el) => {
+                                    psBoxRefs.current[idx] = el;
+                                  }}
+                                  type="text"
+                                  inputMode="text"
+                                  maxLength={1}
+                                  aria-label={`PS ID character ${idx + 1}`}
+                                  value={psIdChars[idx]}
+                                  onChange={(e) => handlePsBoxChange(idx, e.target.value)}
+                                  onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
+                                  onPaste={(e) => handlePsBoxPaste(idx, e)}
+                                  onFocus={(e) => e.target.select()}
+                                  className="w-7 h-9 sm:w-8 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/20 transition-all"
+                                />
+                              ))}
+                            </div>
+
+                            <span className="font-mono-code font-bold text-sm text-[#8C8275] px-0.5">
+                              -
+                            </span>
+
+                            {/* Group 3: 3 chars (e.g. 265) */}
+                            <div className="flex items-center gap-1">
+                              {[8, 9, 10].map((idx) => (
+                                <input
+                                  key={idx}
+                                  ref={(el) => {
+                                    psBoxRefs.current[idx] = el;
+                                  }}
+                                  type="text"
+                                  inputMode="text"
+                                  maxLength={1}
+                                  aria-label={`PS ID character ${idx + 1}`}
+                                  value={psIdChars[idx]}
+                                  onChange={(e) => handlePsBoxChange(idx, e.target.value)}
+                                  onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
+                                  onPaste={(e) => handlePsBoxPaste(idx, e)}
+                                  onFocus={(e) => e.target.select()}
+                                  className="w-7 h-9 sm:w-8 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/20 transition-all"
+                                />
+                              ))}
+                            </div>
+
                             <button
                               type="button"
                               onClick={handleSelectByPsId}
-                              className="px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors shrink-0 cursor-pointer"
+                              className="w-full sm:w-auto sm:ml-auto px-4 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors shrink-0 cursor-pointer"
                             >
                               Select Statement
                             </button>
                           </div>
+
                           {psLookupError && (
                             <p className="text-xs font-medium text-[#B83B20]">{psLookupError}</p>
                           )}
@@ -813,8 +972,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                               type="button"
                               onClick={() => {
                                 setSelectedPsId('');
-                                setPsIdInput('');
+                                setPsIdChars(Array(11).fill(''));
                                 setPsLookupError(null);
+                                psBoxRefs.current[0]?.focus();
                               }}
                               className="text-[11px] font-semibold text-[#635B52] hover:text-[#B83B20] px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] shrink-0 cursor-pointer"
                             >
@@ -823,67 +983,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           </div>
                         )}
 
-                        <div className="relative">
-                          <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="text"
-                            value={psSearchQuery}
-                            onChange={(e) => setPsSearchQuery(e.target.value)}
-                            placeholder="Or browse & search by ID, title, or domain..."
-                            className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
-                          />
-                        </div>
-
-                        {publishedProblems.length === 0 ? (
+                        {publishedProblems.length === 0 && (
                           <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-6 text-center text-xs text-[#635B52]">
                             No Problem Statements have been published yet. Please check back once
                             the organizing committee publishes them.
-                          </div>
-                        ) : filteredPublishedProblems.length === 0 ? (
-                          <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-6 text-center text-xs text-[#635B52]">
-                            No published Problem Statements match &ldquo;{psSearchQuery}&rdquo;.
-                          </div>
-                        ) : (
-                          <div className="max-h-56 overflow-y-auto no-scrollbar space-y-2 pr-1">
-                            {filteredPublishedProblems.map((ps) => {
-                              const isSelected = selectedPsId === ps.psId;
-                              return (
-                                <button
-                                  key={ps.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedPsId(ps.psId);
-                                    setPsIdInput(ps.psId);
-                                    setPsLookupError(null);
-                                  }}
-                                  className={`w-full text-left rounded-xl p-3.5 border transition-all cursor-pointer flex items-start justify-between gap-3 ${
-                                    isSelected
-                                      ? 'bg-[#FCEEE9]/60 border-[#E85D3F] ring-2 ring-[#E85D3F]/15'
-                                      : 'bg-[#FAF7F2] border-[#E4DDD0] hover:border-[#CFC5B4]'
-                                  }`}
-                                >
-                                  <div className="min-w-0 space-y-1">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="font-mono-code text-[11px] font-bold text-[#B83B20]">
-                                        {ps.psId}
-                                      </span>
-                                      <span className="text-[11px] font-semibold text-[#2A6F5B]">
-                                        {ps.domain}
-                                      </span>
-                                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
-                                        {ps.category}
-                                      </span>
-                                    </div>
-                                    <div className="font-semibold text-sm text-[#171412] leading-snug">
-                                      {ps.title}
-                                    </div>
-                                  </div>
-                                  {isSelected && (
-                                    <CheckCircle2 className="w-4 h-4 text-[#E85D3F] shrink-0 mt-1" />
-                                  )}
-                                </button>
-                              );
-                            })}
                           </div>
                         )}
                       </div>
