@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import http, { IncomingMessage, ServerResponse } from 'node:http';
+import zlib from 'node:zlib';
 import {
   allocateNextProblemStatementId,
   allocateProblemStatementIdBatch,
@@ -229,7 +230,11 @@ function sendJson(
   data: unknown,
   extraHeaders: Record<string, string> = {}
 ): void {
-  res.writeHead(status, {
+  const json = JSON.stringify(data);
+  const acceptEncoding = String(res.req?.headers['accept-encoding'] || '');
+  const shouldGzip = status !== 204 && json.length >= 1024 && /\bgzip\b/i.test(acceptEncoding);
+
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
@@ -238,8 +243,20 @@ function sendJson(
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     ...extraHeaders,
-  });
-  res.end(JSON.stringify(data));
+  };
+
+  if (shouldGzip) {
+    const compressed = zlib.gzipSync(json);
+    headers['Content-Encoding'] = 'gzip';
+    headers['Vary'] = 'Accept-Encoding';
+    headers['Content-Length'] = String(compressed.length);
+    res.writeHead(status, headers);
+    res.end(compressed);
+    return;
+  }
+
+  res.writeHead(status, headers);
+  res.end(json);
 }
 
 const MAX_REQUEST_BYTES = 25 * 1024 * 1024; // 25 MB (accommodates 15 MB base64 uploads)

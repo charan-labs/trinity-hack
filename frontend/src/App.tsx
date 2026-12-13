@@ -1,25 +1,60 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Navbar } from './components/Navbar';
 import { CustomCursor } from './components/CustomCursor';
 import { HeroSection } from './components/HeroSection';
-import { ProcessFlowPage } from './components/ProcessFlowPage';
-import { ThemesPage } from './components/ThemesPage';
-import { TeamSection } from './components/TeamSection';
-import { InstituteGuidelinesPage } from './components/InstituteGuidelinesPage';
-import { IdeaPptPage } from './components/IdeaPptPage';
-import { ProblemStatementsSection } from './components/ProblemStatementsSection';
-import { SpocSection } from './components/SpocSection';
-import { ImplementationSection } from './components/ImplementationSection';
-import { FaqSection } from './components/FaqSection';
-import { ContactSection } from './components/ContactSection';
-import { LoginPage } from './components/LoginPage';
-import { RegistrationPage } from './components/RegistrationPage';
-import { DashboardPage } from './components/DashboardPage';
-import { TeamAttendancePage } from './components/TeamAttendancePage';
-import { TeamDetailsPage } from './components/TeamDetailsPage';
 import { Footer } from './components/Footer';
 import { ScrollToTopButton } from './components/ScrollToTopButton';
 import { trackEncryptedUtmUrl } from './lib/api';
+
+const ProcessFlowPage = lazy(() =>
+  import('./components/ProcessFlowPage').then((m) => ({ default: m.ProcessFlowPage }))
+);
+const ThemesPage = lazy(() =>
+  import('./components/ThemesPage').then((m) => ({ default: m.ThemesPage }))
+);
+const TeamSection = lazy(() =>
+  import('./components/TeamSection').then((m) => ({ default: m.TeamSection }))
+);
+const InstituteGuidelinesPage = lazy(() =>
+  import('./components/InstituteGuidelinesPage').then((m) => ({
+    default: m.InstituteGuidelinesPage,
+  }))
+);
+const IdeaPptPage = lazy(() =>
+  import('./components/IdeaPptPage').then((m) => ({ default: m.IdeaPptPage }))
+);
+const ProblemStatementsSection = lazy(() =>
+  import('./components/ProblemStatementsSection').then((m) => ({
+    default: m.ProblemStatementsSection,
+  }))
+);
+const SpocSection = lazy(() =>
+  import('./components/SpocSection').then((m) => ({ default: m.SpocSection }))
+);
+const ImplementationSection = lazy(() =>
+  import('./components/ImplementationSection').then((m) => ({ default: m.ImplementationSection }))
+);
+const FaqSection = lazy(() =>
+  import('./components/FaqSection').then((m) => ({ default: m.FaqSection }))
+);
+const ContactSection = lazy(() =>
+  import('./components/ContactSection').then((m) => ({ default: m.ContactSection }))
+);
+const LoginPage = lazy(() =>
+  import('./components/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const RegistrationPage = lazy(() =>
+  import('./components/RegistrationPage').then((m) => ({ default: m.RegistrationPage }))
+);
+const DashboardPage = lazy(() =>
+  import('./components/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const TeamAttendancePage = lazy(() =>
+  import('./components/TeamAttendancePage').then((m) => ({ default: m.TeamAttendancePage }))
+);
+const TeamDetailsPage = lazy(() =>
+  import('./components/TeamDetailsPage').then((m) => ({ default: m.TeamDetailsPage }))
+);
 
 const inFlightUtmTokens = new Set<string>();
 
@@ -207,7 +242,15 @@ export const App: React.FC = () => {
       <CustomCursor />
       {!isDashboard && <Navbar activePage={activePage} onNavigate={navigateTo} />}
       <main key={activePage} className="flex-1 animate-page-enter">
-        {renderPage()}
+        <Suspense
+          fallback={
+            <div className="min-h-[60vh] flex items-center justify-center bg-[#F9F6F0]">
+              <div className="w-7 h-7 rounded-full border-2 border-[#E4DDD0] border-t-[#E85D3F] animate-spin" />
+            </div>
+          }
+        >
+          {renderPage()}
+        </Suspense>
       </main>
       {!isDashboard && <Footer />}
       <ScrollToTopButton />
