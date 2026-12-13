@@ -409,6 +409,39 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
     }
 
     if (req.method === 'POST' && pathname === '/api/teams') {
+      const regStateRes = await dbExecute([
+        {
+          sql: `SELECT content_json FROM site_content WHERE key = 'REGISTRATION_SETTINGS'`,
+        },
+      ]);
+      const regStateRow = mapRows(regStateRes[0])[0];
+      if (regStateRow?.content_json) {
+        try {
+          const parsed = JSON.parse(String(regStateRow.content_json)) as {
+            status?: string;
+            note?: string;
+          };
+          const status = String(parsed.status || 'OPEN').toUpperCase();
+          const note = String(parsed.note || '').trim();
+          if (status === 'UPCOMING') {
+            sendJson(res, 403, {
+              error:
+                note ||
+                'Team registration is opening soon. Please check back once registration opens.',
+            });
+            return;
+          }
+          if (status === 'CLOSED') {
+            sendJson(res, 403, {
+              error: note || 'Team registration is currently closed.',
+            });
+            return;
+          }
+        } catch {
+          // Ignore malformed JSON and fall back to OPEN
+        }
+      }
+
       const body = await readBody(req);
       const teamName = String(body.teamName || '').trim();
       const fullName = requireString(body.fullName, 'Full Name', { min: 2, max: 120 });
@@ -2875,7 +2908,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         key !== 'IDEA_PPT_PAGE' &&
         key !== 'SPOC_DIRECTORY' &&
         key !== 'IMPLEMENTATION_TEAM' &&
-        key !== 'HERO_PULSE'
+        key !== 'HERO_PULSE' &&
+        key !== 'REGISTRATION_SETTINGS'
       ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
@@ -2918,7 +2952,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         key !== 'IDEA_PPT_PAGE' &&
         key !== 'SPOC_DIRECTORY' &&
         key !== 'IMPLEMENTATION_TEAM' &&
-        key !== 'HERO_PULSE'
+        key !== 'HERO_PULSE' &&
+        key !== 'REGISTRATION_SETTINGS'
       ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;

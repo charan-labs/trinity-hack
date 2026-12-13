@@ -79,6 +79,8 @@ import {
   ProblemStatementRecord,
   ProblemStatementStatus,
   RegisteredTeam,
+  RegistrationSettingsContent,
+  RegistrationStatus,
   saveSiteContent,
   toggleProblemStatementStatus,
   updateAdminUser,
@@ -247,6 +249,10 @@ export const DashboardPage: React.FC = () => {
   }, []);
 
   const [heroPulse, setHeroPulse] = useState<HeroPulseContent>(DEFAULT_HERO_PULSE);
+  const [regStatus, setRegStatus] = useState<RegistrationStatus>('OPEN');
+  const [regNote, setRegNote] = useState('');
+  const [savingRegStatus, setSavingRegStatus] = useState(false);
+  const [regStatusMsg, setRegStatusMsg] = useState<string | null>(null);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
   const [editingPulseId, setEditingPulseId] = useState<string | null>(null);
   const [pulseItemForm, setPulseItemForm] = useState<Omit<HeroPulseItem, 'id'>>({
@@ -272,6 +278,46 @@ export const DashboardPage: React.FC = () => {
       // Ignore if backend not restarted yet
     }
   }, []);
+
+  const loadRegistrationSettings = useCallback(async () => {
+    try {
+      const res = await fetchSiteContent<RegistrationSettingsContent>('REGISTRATION_SETTINGS');
+      if (res.found && res.content) {
+        setRegStatus(res.content.status || 'OPEN');
+        setRegNote(res.content.note || '');
+      }
+    } catch {
+      // Ignore if backend not restarted yet
+    }
+  }, []);
+
+  const handleUpdateRegistrationStatus = async (
+    nextStatus: RegistrationStatus,
+    nextNote: string = regNote
+  ) => {
+    setSavingRegStatus(true);
+    setRegStatusMsg(null);
+    setError(null);
+    try {
+      await saveSiteContent('REGISTRATION_SETTINGS', {
+        status: nextStatus,
+        note: nextNote.trim(),
+      });
+      setRegStatus(nextStatus);
+      setRegNote(nextNote.trim());
+      const label =
+        nextStatus === 'OPEN'
+          ? 'Open'
+          : nextStatus === 'UPCOMING'
+            ? 'Upcoming Soon'
+            : 'Closed';
+      setRegStatusMsg(`Registration form set to "${label}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update registration status.');
+    } finally {
+      setSavingRegStatus(false);
+    }
+  };
   const [deleteTarget, setDeleteTarget] = useState<{
     title: string;
     description: string;
@@ -400,6 +446,7 @@ export const DashboardPage: React.FC = () => {
           loadSpocs(),
           loadImplTeam(),
           loadHeroPulse(),
+          loadRegistrationSettings(),
         ]);
         setAdminUsers(users);
         setInquiriesList(inquiries);
@@ -1980,6 +2027,106 @@ export const DashboardPage: React.FC = () => {
           {/* TAB 1: REGISTERED TEAMS */}
           {activeTab === 'teams' && (
             <>
+              {/* Registration Form Status Control */}
+              <div className="paper-card rounded-2xl p-4 sm:p-5 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-3">
+                    <div
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                        regStatus === 'OPEN'
+                          ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                          : regStatus === 'UPCOMING'
+                            ? 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
+                            : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                      }`}
+                    >
+                      {regStatus === 'OPEN' ? (
+                        <CheckCircle2 className="w-4 h-4" />
+                      ) : regStatus === 'UPCOMING' ? (
+                        <Clock className="w-4 h-4" />
+                      ) : (
+                        <Lock className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-display font-bold text-sm sm:text-base text-[#171412]">
+                          Registration Form Status
+                        </h3>
+                        <span
+                          className={`font-mono-code text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
+                            regStatus === 'OPEN'
+                              ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                              : regStatus === 'UPCOMING'
+                                ? 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
+                                : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                          }`}
+                        >
+                          {regStatus === 'OPEN'
+                            ? 'Open'
+                            : regStatus === 'UPCOMING'
+                              ? 'Upcoming Soon'
+                              : 'Closed'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#635B52]">
+                        Control whether teams can submit the Register Your TRINITY HACK Team form.
+                      </p>
+                    </div>
+                  </div>
+
+                  {(currentUser?.role === 'DEVELOPER' || currentUser?.role === 'CO-ORDINATOR') && (
+                    <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl shrink-0">
+                      {(
+                        [
+                          { id: 'UPCOMING', label: 'Upcoming Soon', activeCls: 'bg-[#9A5B13] text-[#FFFDF9]' },
+                          { id: 'OPEN', label: 'Open', activeCls: 'bg-[#2A6F5B] text-[#FFFDF9]' },
+                          { id: 'CLOSED', label: 'Closed', activeCls: 'bg-[#B83B20] text-[#FFFDF9]' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={savingRegStatus}
+                          onClick={() => void handleUpdateRegistrationStatus(opt.id)}
+                          className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 text-center whitespace-nowrap ${
+                            regStatus === opt.id
+                              ? `${opt.activeCls} shadow-2xs`
+                              : 'text-[#635B52] hover:text-[#171412]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {(currentUser?.role === 'DEVELOPER' || currentUser?.role === 'CO-ORDINATOR') && (
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-[#EFE9DE]">
+                    <input
+                      type="text"
+                      value={regNote}
+                      onChange={(e) => setRegNote(e.target.value)}
+                      placeholder="Optional custom notice shown when Upcoming Soon or Closed..."
+                      className="flex-1 px-3.5 py-2 text-xs rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:border-[#E85D3F]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingRegStatus}
+                      onClick={() => void handleUpdateRegistrationStatus(regStatus, regNote)}
+                      className="px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+                    >
+                      {savingRegStatus ? 'Saving...' : 'Save Notice'}
+                    </button>
+                  </div>
+                )}
+
+                {regStatusMsg && (
+                  <div className="text-xs font-semibold text-[#215747]">{regStatusMsg}</div>
+                )}
+              </div>
+
               <div className="grid grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5">
                 {[
                   { label: 'Total Teams', value: stats.total, accent: 'bg-[#171412]', text: 'text-[#171412]' },

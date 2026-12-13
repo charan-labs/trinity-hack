@@ -3,6 +3,7 @@ import {
   Briefcase,
   Building,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   GraduationCap,
@@ -16,7 +17,13 @@ import {
   Users,
 } from 'lucide-react';
 import { INSTITUTION_INFO } from '../data/hackathonData';
-import { fetchRegistrationOptions, registerTeam } from '../lib/api';
+import {
+  fetchRegistrationOptions,
+  fetchSiteContent,
+  registerTeam,
+  RegistrationSettingsContent,
+  RegistrationStatus,
+} from '../lib/api';
 import { CustomArrowRight } from './CustomArrows';
 import { CustomSelect } from './CustomSelect';
 
@@ -74,6 +81,23 @@ export const RegistrationPage: React.FC = () => {
   const [submittedData, setSubmittedData] = useState<RegistrationForm | null>(null);
   const [courseOptions, setCourseOptions] = useState<string[]>([]);
   const [departmentOptions, setDepartmentOptions] = useState<string[]>([]);
+  const [regStatus, setRegStatus] = useState<RegistrationStatus>('OPEN');
+  const [regNote, setRegNote] = useState('');
+  const [regStatusLoading, setRegStatusLoading] = useState(true);
+
+  useEffect(() => {
+    void fetchSiteContent<RegistrationSettingsContent>('REGISTRATION_SETTINGS')
+      .then((res) => {
+        if (res.found && res.content) {
+          setRegStatus(res.content.status || 'OPEN');
+          setRegNote(res.content.note || '');
+        }
+      })
+      .catch(() => {
+        // Default to OPEN if unavailable
+      })
+      .finally(() => setRegStatusLoading(false));
+  }, []);
 
   useEffect(() => {
     void fetchRegistrationOptions()
@@ -269,7 +293,78 @@ export const RegistrationPage: React.FC = () => {
 
           {/* Right: Registration Form / Confirmation */}
           <div className="lg:col-span-7 paper-card rounded-3xl p-6 sm:p-8 shadow-sm">
-            {submittedTeamId && submittedData ? (
+            {regStatusLoading ? (
+              <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-[#635B52]">
+                <Loader2 className="w-6 h-6 animate-spin text-[#E85D3F]" />
+                <span>Checking registration status...</span>
+              </div>
+            ) : regStatus === 'UPCOMING' ? (
+              <div className="text-center space-y-5 py-10 px-2">
+                <div className="w-16 h-16 rounded-2xl bg-[#FFF5E6] border border-[#F3DEC0] flex items-center justify-center mx-auto">
+                  <Clock className="w-8 h-8 text-[#9A5B13]" />
+                </div>
+                <div className="space-y-2 max-w-md mx-auto">
+                  <span className="inline-block font-mono-code text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-[#FFF5E6] border border-[#F3DEC0] text-[#9A5B13]">
+                    Upcoming Soon
+                  </span>
+                  <h3 className="font-display font-bold text-2xl text-[#171412]">
+                    Team Registration Opening Soon
+                  </h3>
+                  <p className="text-sm text-[#635B52] leading-relaxed">
+                    {regNote ||
+                      'Team registration for TRINITY HACK 2026 will open shortly. Explore the problem statements and official guidelines in the meantime.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <a
+                    href="#problem-statements"
+                    className="group inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold transition-colors"
+                  >
+                    Explore Problem Statements
+                    <CustomArrowRight className="w-4 h-4" />
+                  </a>
+                  <a
+                    href="#guidelines"
+                    className="px-5 py-3 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] hover:bg-[#F2EDE4] text-[#171412] text-xs font-semibold transition-colors"
+                  >
+                    Read Guidelines
+                  </a>
+                </div>
+              </div>
+            ) : regStatus === 'CLOSED' ? (
+              <div className="text-center space-y-5 py-10 px-2">
+                <div className="w-16 h-16 rounded-2xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center mx-auto">
+                  <Lock className="w-8 h-8 text-[#B83B20]" />
+                </div>
+                <div className="space-y-2 max-w-md mx-auto">
+                  <span className="inline-block font-mono-code text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20]">
+                    Registration Closed
+                  </span>
+                  <h3 className="font-display font-bold text-2xl text-[#171412]">
+                    Team Registration Is Now Closed
+                  </h3>
+                  <p className="text-sm text-[#635B52] leading-relaxed">
+                    {regNote ||
+                      'New team registrations are closed for TRINITY HACK 2026. Already registered Team Leaders can sign in to manage their roster and submit solutions.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <a
+                    href="#login"
+                    className="group inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors"
+                  >
+                    Team Leader Login
+                    <CustomArrowRight className="w-4 h-4" />
+                  </a>
+                  <a
+                    href="#home"
+                    className="px-5 py-3 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] hover:bg-[#F2EDE4] text-[#171412] text-xs font-semibold transition-colors"
+                  >
+                    Back to Home
+                  </a>
+                </div>
+              </div>
+            ) : submittedTeamId && submittedData ? (
               <div className="space-y-6 text-center py-3">
                 <CheckCircle2 className="w-12 h-12 text-[#2A6F5B] mx-auto" />
                 <div className="space-y-1.5">

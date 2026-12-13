@@ -672,12 +672,20 @@ export interface HeroPulseContent {
 
 import type { SpocInfo, TeamMember } from '../types/hackathon';
 
+export type RegistrationStatus = 'UPCOMING' | 'OPEN' | 'CLOSED';
+
+export interface RegistrationSettingsContent {
+  status: RegistrationStatus;
+  note?: string;
+}
+
 export type SiteContentKey =
   | 'GUIDELINES_PAGE'
   | 'IDEA_PPT_PAGE'
   | 'SPOC_DIRECTORY'
   | 'IMPLEMENTATION_TEAM'
-  | 'HERO_PULSE';
+  | 'HERO_PULSE'
+  | 'REGISTRATION_SETTINGS';
 
 export async function fetchSiteContent<T>(
   key: SiteContentKey
@@ -695,6 +703,7 @@ export async function saveSiteContent(
     | SpocInfo[]
     | TeamMember[]
     | HeroPulseContent
+    | RegistrationSettingsContent
 ): Promise<{ ok: boolean; updatedAt: string }> {
   return apiFetch<{ ok: boolean; updatedAt: string }>('/api/admin/site-content', {
     method: 'POST',
