@@ -366,6 +366,56 @@ export async function ensureSchema(): Promise<void> {
   if (saltStatements.length > 0) {
     await dbExecute(saltStatements);
   }
+
+  // Seed default HERO_PULSE in site_content if not already configured
+  const defaultHeroPulse = {
+    eyebrow: 'DEC 26, 2026 • PEDDAPALLI',
+    heading: 'Hackathon Pulse & Updates',
+    statusBadge: 'Live',
+    countdownLabel: 'Inauguration & Problem Release in',
+    countdownTargetIso: '2026-12-26T09:30:00+05:30',
+    countdownDateLabel: '26 Dec 2026',
+    items: [
+      {
+        id: 'pulse-1',
+        date: 'Dec 26, 2026',
+        title: 'Inauguration & Problem Statement Release',
+        tag: 'Urgent',
+        href: '#problems',
+      },
+      {
+        id: 'pulse-2',
+        date: 'Dec 26, 2026',
+        title: 'Registration Phase & Team Roster Lock',
+        tag: 'New',
+        href: '#guidelines-institutes',
+      },
+      {
+        id: 'pulse-3',
+        date: 'Mid Jan 2027',
+        title: 'Hybrid Preliminary Screening (10-Min Pitch)',
+        tag: 'Update',
+        href: '#process-flow',
+      },
+      {
+        id: 'pulse-4',
+        date: 'Late Jan 2027',
+        title: '24-Hour Offline Grand Finale & Tech Fest',
+        tag: 'Deadline',
+        href: '#implementation',
+      },
+    ],
+  };
+  await dbExecute([
+    {
+      sql: `INSERT OR IGNORE INTO site_content (key, content_json, updated_by_email, updated_at)
+            VALUES ('HERO_PULSE', ?, 'system', ?)`,
+      args: [
+        { type: 'text', value: JSON.stringify(defaultHeroPulse) },
+        { type: 'text', value: new Date().toISOString() },
+      ],
+    },
+  ]);
   const optCount = Number(mapRows(optCountRes[0])[0]?.cnt ?? 0);
   if (optCount === 0) {
     const now = new Date().toISOString();

@@ -96,23 +96,23 @@ export const ANNOUNCEMENTS: Announcement[] = [
 ];
 
 export const DEFAULT_HERO_PULSE: HeroPulseContent = {
-  eyebrow: 'DEC 15, 2026 • PEDDAPALLI',
+  eyebrow: 'DEC 26, 2026 • PEDDAPALLI',
   heading: 'Hackathon Pulse & Updates',
   statusBadge: 'Live',
   countdownLabel: 'Inauguration & Problem Release in',
-  countdownTargetIso: '2026-12-15T09:30:00+05:30',
-  countdownDateLabel: '15 Dec 2026',
+  countdownTargetIso: '2026-12-26T09:30:00+05:30',
+  countdownDateLabel: '26 Dec 2026',
   items: [
     {
       id: 'pulse-1',
-      date: 'Dec 15, 2026',
+      date: 'Dec 26, 2026',
       title: 'Inauguration & Problem Statement Release',
       tag: 'Urgent',
       href: '#problems',
     },
     {
       id: 'pulse-2',
-      date: 'Dec 15 – Jan',
+      date: 'Dec 26, 2026',
       title: 'Registration Phase & Team Roster Lock',
       tag: 'New',
       href: '#guidelines-institutes',

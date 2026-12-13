@@ -222,10 +222,22 @@ export const Footer: React.FC = () => {
           </nav>
         </div>
 
-        {/* Bottom Copyright & Vision */}
-        <div className="pt-6 border-t border-[#E4DDD0] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#8C8275]">
+        {/* Bottom Copyright, Developer & Vision */}
+        <div className="pt-6 border-t border-[#E4DDD0] flex flex-col lg:flex-row items-center justify-between gap-3 text-xs text-[#8C8275]">
           <p>&copy; 2026 Trinity College of Engineering &amp; Technology, Peddapalli. All rights reserved.</p>
-          <p className="font-medium text-[#635B52] text-center sm:text-right">{INSTITUTION_INFO.vision}</p>
+          <p className="text-[#635B52]">
+            Developed by{' '}
+            <a
+              href="https://saivortex.web.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#171412] hover:text-[#E85D3F] transition-colors"
+            >
+              Saicharan Bhuthkuri
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </p>
+          <p className="font-medium text-[#635B52] text-center lg:text-right">{INSTITUTION_INFO.vision}</p>
         </div>
       </div>
     </footer>
