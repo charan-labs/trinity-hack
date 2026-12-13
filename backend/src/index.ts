@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import http, { IncomingMessage, ServerResponse } from 'node:http';
 import {
   allocateNextProblemStatementId,
@@ -3674,8 +3675,31 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         mapRows(existingCertsRes).map((c) => [String(c.participant_key), String(c.certificate_id)])
       );
 
-      const seqName = stage === 'FINAL' ? 'CERT_FN' : 'CERT_PF';
       const prefix = stage === 'FINAL' ? 'TH2K26-FN-' : 'TH2K26-PF-';
+      const usedCertIds = new Set(existingMap.values());
+      const saltAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const certSecret = process.env.SESSION_SECRET || 'TH2K26-CERT-SALT';
+      const generateSaltedCertId = (participantKey: string): string => {
+        for (let attempt = 0; attempt < 20; attempt++) {
+          const nonce = crypto.randomBytes(8).toString('hex');
+          const digest = crypto
+            .createHmac('sha256', certSecret)
+            .update(`${stage}:${participantKey}:${nonce}:${Date.now()}`)
+            .digest();
+          let code = '';
+          for (let i = 0; i < 8; i++) {
+            code += saltAlphabet[digest[i] % saltAlphabet.length];
+          }
+          const candidate = `${prefix}${code}`;
+          if (!usedCertIds.has(candidate)) {
+            usedCertIds.add(candidate);
+            return candidate;
+          }
+        }
+        const fallback = `${prefix}${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+        usedCertIds.add(fallback);
+        return fallback;
+      };
 
       const allocations: Array<{
         participantKey: string;
@@ -3740,14 +3764,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
         let certificateId = existingMap.get(pKey) || '';
         if (!certificateId) {
-          const seqRes = await dbExecute([
-            {
-              sql: `UPDATE problem_statement_sequences SET last_seq = last_seq + 1 WHERE name = ? RETURNING last_seq`,
-              args: [{ type: 'text', value: seqName }],
-            },
-          ]);
-          const nextSeq = Number(mapRows(seqRes[0])[0]?.last_seq ?? 1);
-          certificateId = `${prefix}${String(nextSeq).padStart(4, '0')}`;
+          certificateId = generateSaltedCertId(pKey);
         }
 
         allocations.push({
