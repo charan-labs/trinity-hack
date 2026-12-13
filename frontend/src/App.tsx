@@ -4,6 +4,7 @@ import { CustomCursor } from './components/CustomCursor';
 import { HeroSection } from './components/HeroSection';
 import { Footer } from './components/Footer';
 import { ScrollToTopButton } from './components/ScrollToTopButton';
+import type { LegalPolicySlug } from './components/LegalPolicyPage';
 import { trackEncryptedUtmUrl } from './lib/api';
 
 const ProcessFlowPage = lazy(() =>
@@ -55,8 +56,26 @@ const TeamAttendancePage = lazy(() =>
 const TeamDetailsPage = lazy(() =>
   import('./components/TeamDetailsPage').then((m) => ({ default: m.TeamDetailsPage }))
 );
+const LegalPolicyPage = lazy(() =>
+  import('./components/LegalPolicyPage').then((m) => ({ default: m.LegalPolicyPage }))
+);
 
 const inFlightUtmTokens = new Set<string>();
+
+const LEGAL_POLICY_SLUGS = new Set<string>([
+  'terms',
+  'privacy',
+  'cookies',
+  'code-of-conduct',
+  'participation-policy',
+  'submission-guidelines',
+  'judging-policy',
+  'ip-policy',
+  'prize-policy',
+  'cancellation-policy',
+  'disclaimer',
+  'accessibility',
+]);
 
 const VALID_PAGES = new Set([
   'home',
@@ -74,6 +93,8 @@ const VALID_PAGES = new Set([
   'login',
   'register',
   'dashboard',
+  'legal',
+  ...LEGAL_POLICY_SLUGS,
 ]);
 
 function getPageFromHash(): string {
@@ -225,8 +246,23 @@ export const App: React.FC = () => {
         return <RegistrationPage />;
       case 'dashboard':
         return <DashboardPage />;
+      case 'legal':
+        return (
+          <LegalPolicyPage
+            activeSlug="terms"
+            onSelectPolicy={(slug) => navigateTo(slug)}
+          />
+        );
       case 'home':
       default:
+        if (LEGAL_POLICY_SLUGS.has(activePage)) {
+          return (
+            <LegalPolicyPage
+              activeSlug={activePage as LegalPolicySlug}
+              onSelectPolicy={(slug) => navigateTo(slug)}
+            />
+          );
+        }
         return <HeroSection />;
     }
   };

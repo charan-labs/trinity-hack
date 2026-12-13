@@ -121,6 +121,8 @@ export const RegistrationPage: React.FC = () => {
       });
   }, []);
 
+  const [agreedPrivacy, setAgreedPrivacy] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -148,6 +150,10 @@ export const RegistrationPage: React.FC = () => {
     }
     if (form.password !== confirmPassword) {
       setError('Portal Password and Confirm Portal Password do not match.');
+      return;
+    }
+    if (!agreedPrivacy) {
+      setError('Please agree to the Privacy Policy and Terms & Conditions to continue.');
       return;
     }
 
@@ -843,6 +849,33 @@ export const RegistrationPage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Privacy Policy Agreement Checkbox */}
+                <label className="flex items-start gap-3 rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] px-4 py-3 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={agreedPrivacy}
+                    onChange={(e) => setAgreedPrivacy(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded accent-[#E85D3F] cursor-pointer shrink-0"
+                  />
+                  <span className="text-xs text-[#4A433B] leading-relaxed">
+                    I have read and agree to the{' '}
+                    <a
+                      href="#privacy"
+                      className="font-semibold text-[#B83B20] hover:underline"
+                    >
+                      Privacy Policy
+                    </a>{' '}
+                    and{' '}
+                    <a
+                      href="#terms"
+                      className="font-semibold text-[#B83B20] hover:underline"
+                    >
+                      Terms &amp; Conditions
+                    </a>
+                  </span>
+                </label>
+
                 <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#EFE9DE]">
                   <p className="text-xs text-[#635B52]">
                     Already registered?{' '}
@@ -855,6 +888,7 @@ export const RegistrationPage: React.FC = () => {
                     type="submit"
                     disabled={
                       submitting ||
+                      !agreedPrivacy ||
                       (confirmPassword.length > 0 && confirmPassword !== form.password)
                     }
                     className="group inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] disabled:opacity-60 text-[#FFFDF9] font-semibold text-sm transition-colors cursor-pointer shadow-xs"

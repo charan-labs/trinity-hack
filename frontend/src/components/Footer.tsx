@@ -22,6 +22,21 @@ const PORTAL_LINKS = [
   { label: 'Portal Login', href: '#login' },
 ];
 
+const LEGAL_LINKS = [
+  { label: 'Terms & Conditions', href: '#terms' },
+  { label: 'Privacy Policy', href: '#privacy' },
+  { label: 'Cookie Policy', href: '#cookies' },
+  { label: 'Code of Conduct', href: '#code-of-conduct' },
+  { label: 'Participation Policy', href: '#participation-policy' },
+  { label: 'Submission Guidelines', href: '#submission-guidelines' },
+  { label: 'Judging & Evaluation Policy', href: '#judging-policy' },
+  { label: 'Intellectual Property Policy', href: '#ip-policy' },
+  { label: 'Prize & Rewards Policy', href: '#prize-policy' },
+  { label: 'Cancellation Policy', href: '#cancellation-policy' },
+  { label: 'Disclaimer', href: '#disclaimer' },
+  { label: 'Accessibility Statement', href: '#accessibility' },
+];
+
 export const Footer: React.FC = () => {
   return (
     <footer className="bg-[#FAF7F2] text-[#171412] border-t border-[#E4DDD0]">
@@ -170,6 +185,24 @@ export const Footer: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Legal & Policies Links */}
+        <div className="pt-6 border-t border-[#E4DDD0] space-y-3">
+          <div className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#8C8275]">
+            Legal &amp; Policies
+          </div>
+          <nav className="flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium text-[#635B52]">
+            {LEGAL_LINKS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="hover:text-[#E85D3F] transition-colors"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
         </div>
 
         {/* Bottom Copyright & Vision */}
