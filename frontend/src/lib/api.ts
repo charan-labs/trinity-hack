@@ -39,6 +39,10 @@ export interface RegisteredTeam {
   leaderAttendance?: 'UNMARKED' | 'PRESENT' | 'ABSENT';
   attendanceUpdatedAt?: string;
   attendanceUpdatedBy?: string;
+  isShortlisted?: boolean;
+  shortlistedAt?: string;
+  shortlistedBy?: string;
+  shortlistRound?: string;
   memberCount?: number;
   memberPresentCount?: number;
   memberAbsentCount?: number;
@@ -555,6 +559,158 @@ export interface AttendanceExportRow {
 export async function fetchAttendanceExportRows(): Promise<AttendanceExportRow[]> {
   const res = await apiFetch<{ rows: AttendanceExportRow[] }>('/api/teams/attendance/export');
   return Array.isArray(res.rows) ? res.rows : [];
+}
+
+export async function updateTeamShortlist(payload: {
+  teamIds: string[];
+  shortlisted: boolean;
+  round?: string;
+}): Promise<{
+  ok: boolean;
+  updatedCount: number;
+  shortlisted: boolean;
+  round: string;
+  shortlistedAt: string;
+  shortlistedBy: string;
+}> {
+  return apiFetch('/api/teams/shortlist', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export type CertificateStage = 'PRE_FINAL' | 'FINAL';
+
+export interface CertificateTemplateInfo {
+  found: boolean;
+  filename?: string;
+  fileSize?: number;
+  uploadedByEmail?: string;
+  updatedAt?: string;
+}
+
+export interface EligibleCertificateParticipant {
+  participantKey: string;
+  teamId: string;
+  teamName: string;
+  participantName: string;
+  participantEmail: string;
+  participantRole: string;
+  mode: string;
+  status: 'Eligible';
+  hasCertificate: boolean;
+  certificateId: string;
+  issuedAt: string;
+}
+
+export interface PublishedCertificateRecord {
+  certificateId: string;
+  stage: CertificateStage;
+  teamId: string;
+  teamName: string;
+  participantKey: string;
+  participantName: string;
+  participantEmail: string;
+  participantRole: string;
+  imageData: string;
+  issuedAt: string;
+}
+
+export async function fetchCertificateTemplates(): Promise<{
+  preFinal: CertificateTemplateInfo;
+  final: CertificateTemplateInfo;
+}> {
+  return apiFetch('/api/admin/certificates/templates');
+}
+
+export async function uploadCertificateTemplate(
+  stage: CertificateStage,
+  filename: string,
+  fileData: string
+): Promise<{ ok: boolean; stage: CertificateStage; filename: string; fileSize: number; updatedAt: string }> {
+  return apiFetch('/api/admin/certificates/templates', {
+    method: 'POST',
+    body: JSON.stringify({ stage, filename, fileData }),
+  });
+}
+
+export async function downloadCertificateTemplateData(
+  stage: CertificateStage
+): Promise<{ filename: string; fileData: string }> {
+  return apiFetch(`/api/admin/certificates/templates/download?stage=${stage}`);
+}
+
+export async function deleteCertificateTemplate(stage: CertificateStage): Promise<void> {
+  await apiFetch(`/api/admin/certificates/templates?stage=${stage}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchEligibleCertificateParticipants(
+  stage: CertificateStage
+): Promise<EligibleCertificateParticipant[]> {
+  const res = await apiFetch<{ stage: CertificateStage; participants: EligibleCertificateParticipant[] }>(
+    `/api/admin/certificates/eligible?stage=${stage}`
+  );
+  return Array.isArray(res.participants) ? res.participants : [];
+}
+
+export async function allocateCertificateIds(
+  stage: CertificateStage,
+  participantKeys: string[]
+): Promise<
+  Array<{
+    participantKey: string;
+    certificateId: string;
+    teamId: string;
+    teamName: string;
+    participantName: string;
+    participantEmail: string;
+    participantRole: string;
+  }>
+> {
+  const res = await apiFetch<{
+    stage: CertificateStage;
+    allocations: Array<{
+      participantKey: string;
+      certificateId: string;
+      teamId: string;
+      teamName: string;
+      participantName: string;
+      participantEmail: string;
+      participantRole: string;
+    }>;
+  }>('/api/admin/certificates/allocate-ids', {
+    method: 'POST',
+    body: JSON.stringify({ stage, participantKeys }),
+  });
+  return Array.isArray(res.allocations) ? res.allocations : [];
+}
+
+export async function publishCertificates(
+  stage: CertificateStage,
+  items: Array<{
+    certificateId: string;
+    teamId: string;
+    teamName: string;
+    participantKey: string;
+    participantName: string;
+    participantEmail: string;
+    participantRole: string;
+    imageData: string;
+  }>
+): Promise<{ ok: boolean; count: number; issuedAt: string }> {
+  return apiFetch('/api/admin/certificates/publish', {
+    method: 'POST',
+    body: JSON.stringify({ stage, items }),
+  });
+}
+
+export async function fetchTeamCertificates(): Promise<PublishedCertificateRecord[]> {
+  const res = await apiFetch<{ certificates: PublishedCertificateRecord[] }>(
+    '/api/team/certificates'
+  );
+  return Array.isArray(res.certificates) ? res.certificates : [];
 }
 
 export async function updateTeamAttendance(

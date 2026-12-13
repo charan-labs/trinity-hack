@@ -3,6 +3,7 @@ import {
   Activity,
   Archive,
   ArrowLeft,
+  Award,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -43,7 +44,13 @@ import { CustomDatePicker } from './CustomDatePicker';
 import { CustomSelect } from './CustomSelect';
 import { StudentDashboard } from './StudentDashboard';
 import {
+  downloadCertificateAsPdf,
+  downloadDataUrl,
+  renderCertificatePng,
+} from '../lib/certificateGenerator';
+import {
   AcademicOption,
+  allocateCertificateIds,
   apiUrl,
   AttendanceSettingsContent,
   AttendanceStatus,
@@ -52,22 +59,29 @@ import {
   AuthUser,
   bulkImportProblemStatements,
   bulkPublishProblemStatements,
+  CertificateStage,
+  CertificateTemplateInfo,
   clearAuthToken,
   createAdminUser,
   createProblemStatement,
   createRegistrationOption,
   deleteAdminUser,
+  deleteCertificateTemplate,
   deleteInquiry,
   deleteOfficialGuidelines,
   deleteOfficialIdeaPpt,
   deleteProblemStatement,
   deleteRegistrationOption,
+  downloadCertificateTemplateData,
+  EligibleCertificateParticipant,
   fetchAdminProblemStatements,
   fetchAdminInquiries,
   fetchAdminUsers,
   fetchAttendanceExportRows,
   fetchAuditLogs,
+  fetchCertificateTemplates,
   fetchCurrentUser,
+  fetchEligibleCertificateParticipants,
   fetchNextProblemStatementId,
   fetchOfficialGuidelinesInfo,
   fetchOfficialIdeaPptInfo,
@@ -83,6 +97,7 @@ import {
   ProblemStatementInput,
   ProblemStatementRecord,
   ProblemStatementStatus,
+  publishCertificates,
   RegisteredTeam,
   RegistrationSettingsContent,
   RegistrationStatus,
@@ -93,6 +108,8 @@ import {
   updateInquiryStatus,
   updateProblemStatement,
   updateRegistrationOption,
+  updateTeamShortlist,
+  uploadCertificateTemplate,
   uploadOfficialGuidelines,
   uploadOfficialIdeaPpt,
 } from '../lib/api';
@@ -100,6 +117,8 @@ import {
 type DashboardTab =
   | 'teams'
   | 'attendance'
+  | 'shortlist'
+  | 'certificates'
   | 'problems'
   | 'options'
   | 'pptx'
@@ -564,6 +583,306 @@ export const DashboardPage: React.FC = () => {
   const [attendanceModeFilter, setAttendanceModeFilter] = useState<'All' | 'Offline' | 'Online'>('All');
   const [exportingAttendance, setExportingAttendance] = useState(false);
 
+  const [shortlistSearch, setShortlistSearch] = useState('');
+  const [shortlistFilter, setShortlistFilter] = useState<'ALL' | 'SHORTLISTED' | 'ELIGIBLE'>('ALL');
+  const [shortlistModeFilter, setShortlistModeFilter] = useState<'All' | 'Offline' | 'Online'>('All');
+  const [selectedShortlistIds, setSelectedShortlistIds] = useState<string[]>([]);
+  const [shortlistRound, setShortlistRound] = useState('Next Round');
+  const [savingShortlist, setSavingShortlist] = useState(false);
+
+  // Certificate Management state
+  const [certStage, setCertStage] = useState<CertificateStage>('PRE_FINAL');
+  const [certTemplates, setCertTemplates] = useState<{
+    preFinal: CertificateTemplateInfo;
+    final: CertificateTemplateInfo;
+  }>({ preFinal: { found: false }, final: { found: false } });
+  const [certUploadingStage, setCertUploadingStage] = useState<CertificateStage | null>(null);
+  const [certParticipants, setCertParticipants] = useState<EligibleCertificateParticipant[]>([]);
+  const [loadingCertParticipants, setLoadingCertParticipants] = useState(false);
+  const [certSearch, setCertSearch] = useState('');
+  const [selectedCertKeys, setSelectedCertKeys] = useState<string[]>([]);
+  const [generatingCerts, setGeneratingCerts] = useState(false);
+  const [certPreviewMap, setCertPreviewMap] = useState<Record<string, string>>({});
+  const [activeCertPreview, setActiveCertPreview] = useState<{
+    participantName: string;
+    certificateId: string;
+    stage: CertificateStage;
+    imageData: string;
+  } | null>(null);
+
+  const loadCertificateManagement = useCallback(async (stage: CertificateStage) => {
+    setLoadingCertParticipants(true);
+    try {
+      const [tpls, eligible] = await Promise.all([
+        fetchCertificateTemplates(),
+        fetchEligibleCertificateParticipants(stage),
+      ]);
+      setCertTemplates(tpls);
+      setCertParticipants(eligible);
+      setSelectedCertKeys((prev) =>
+        prev.filter((k) => eligible.some((p) => p.participantKey === k))
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load certificate data.');
+    } finally {
+      setLoadingCertParticipants(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'certificates' && canViewExtendedModules) {
+      void loadCertificateManagement(certStage);
+    }
+  }, [activeTab, certStage, loadCertificateManagement]);
+
+  const filteredCertParticipants = useMemo(() => {
+    const q = certSearch.trim().toLowerCase();
+    if (!q) return certParticipants;
+    return certParticipants.filter(
+      (p) =>
+        p.teamId.toLowerCase().includes(q) ||
+        p.teamName.toLowerCase().includes(q) ||
+        p.participantName.toLowerCase().includes(q) ||
+        p.participantEmail.toLowerCase().includes(q) ||
+        p.certificateId.toLowerCase().includes(q)
+    );
+  }, [certParticipants, certSearch]);
+
+  const handleUploadCertTemplate = async (
+    stage: CertificateStage,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pptx')) {
+      setError('Certificate template must be a .pptx file.');
+      return;
+    }
+    setCertUploadingStage(stage);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(new Error('Failed to read PPTX file.'));
+        reader.readAsDataURL(file);
+      });
+      await uploadCertificateTemplate(stage, file.name, dataUrl);
+      setActionMsg(
+        `Uploaded ${stage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'} PPTX template (${file.name}).`
+      );
+      await loadCertificateManagement(certStage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upload certificate template.');
+    } finally {
+      setCertUploadingStage(null);
+    }
+  };
+
+  const handleDeleteCertTemplate = async (stage: CertificateStage) => {
+    setError(null);
+    setActionMsg(null);
+    try {
+      await deleteCertificateTemplate(stage);
+      setActionMsg(
+        `Removed ${stage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'} PPTX template.`
+      );
+      await loadCertificateManagement(certStage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete certificate template.');
+    }
+  };
+
+  const handleGenerateAndPublishCerts = async () => {
+    if (selectedCertKeys.length === 0) return;
+    const activeTpl = certStage === 'FINAL' ? certTemplates.final : certTemplates.preFinal;
+    if (!activeTpl.found) {
+      setError(
+        `Please upload a PPTX certificate template for ${
+          certStage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'
+        } first.`
+      );
+      return;
+    }
+
+    setGeneratingCerts(true);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const [tplData, allocations] = await Promise.all([
+        downloadCertificateTemplateData(certStage),
+        allocateCertificateIds(certStage, selectedCertKeys),
+      ]);
+
+      const renderedItems: Array<{
+        certificateId: string;
+        teamId: string;
+        teamName: string;
+        participantKey: string;
+        participantName: string;
+        participantEmail: string;
+        participantRole: string;
+        imageData: string;
+      }> = [];
+
+      const newPreviewEntries: Record<string, string> = {};
+      for (const alloc of allocations) {
+        const pngDataUrl = await renderCertificatePng(tplData.fileData, {
+          participantName: alloc.participantName,
+          participantRole: alloc.participantRole,
+          teamName: alloc.teamName,
+          teamId: alloc.teamId,
+          certificateId: alloc.certificateId,
+          stage: certStage,
+        });
+        renderedItems.push({
+          ...alloc,
+          imageData: pngDataUrl,
+        });
+        newPreviewEntries[`${certStage}:${alloc.participantKey}`] = pngDataUrl;
+      }
+
+      await publishCertificates(certStage, renderedItems);
+      setCertPreviewMap((prev) => ({ ...prev, ...newPreviewEntries }));
+      setSelectedCertKeys([]);
+      setActionMsg(
+        `Generated and published ${renderedItems.length} ${
+          certStage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'
+        } certificate(s) to student dashboards.`
+      );
+      await loadCertificateManagement(certStage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to generate certificates.');
+    } finally {
+      setGeneratingCerts(false);
+    }
+  };
+
+  const shortlistStats = useMemo(() => {
+    const shortlisted = teams.filter((t) => Boolean(t.isShortlisted)).length;
+    const eligible = teams.filter(
+      (t) => !t.isShortlisted && t.teamAttendance === 'PRESENT'
+    ).length;
+    return { total: teams.length, shortlisted, eligible };
+  }, [teams]);
+
+  const filteredShortlistTeams = useMemo(() => {
+    const q = shortlistSearch.trim().toLowerCase();
+    return teams.filter((t) => {
+      const isShort = Boolean(t.isShortlisted);
+      const isEligible = !isShort && t.teamAttendance === 'PRESENT';
+      if (!isShort && !isEligible) return false;
+      const matchesStatus =
+        shortlistFilter === 'ALL' ||
+        (shortlistFilter === 'SHORTLISTED' && isShort) ||
+        (shortlistFilter === 'ELIGIBLE' && isEligible);
+      const matchesMode =
+        shortlistModeFilter === 'All' || (t.participationMode || 'Offline') === shortlistModeFilter;
+      const matchesQuery =
+        !q ||
+        t.teamId.toLowerCase().includes(q) ||
+        t.teamName.toLowerCase().includes(q) ||
+        t.fullName.toLowerCase().includes(q) ||
+        t.gmail.toLowerCase().includes(q) ||
+        t.mobileNumber.includes(q);
+      return matchesStatus && matchesMode && matchesQuery;
+    });
+  }, [teams, shortlistFilter, shortlistModeFilter, shortlistSearch]);
+
+  const handleToggleShortlistSelection = (teamId: string) => {
+    setSelectedShortlistIds((prev) =>
+      prev.includes(teamId) ? prev.filter((id) => id !== teamId) : [...prev, teamId]
+    );
+  };
+
+  const handleSelectAllShortlist = () => {
+    const visibleIds = filteredShortlistTeams.map((t) => t.teamId);
+    const allSelected =
+      visibleIds.length > 0 && visibleIds.every((id) => selectedShortlistIds.includes(id));
+    if (allSelected) {
+      setSelectedShortlistIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedShortlistIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleUpdateShortlist = async (teamIds: string[], shortlisted: boolean) => {
+    if (teamIds.length === 0) return;
+    setSavingShortlist(true);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const res = await updateTeamShortlist({
+        teamIds,
+        shortlisted,
+        round: shortlistRound.trim() || 'Next Round',
+      });
+      const idSet = new Set(teamIds);
+      setTeams((prev) =>
+        prev.map((t) =>
+          idSet.has(t.teamId)
+            ? {
+                ...t,
+                isShortlisted: res.shortlisted,
+                shortlistedAt: res.shortlistedAt,
+                shortlistedBy: res.shortlistedBy,
+                shortlistRound: res.round,
+              }
+            : t
+        )
+      );
+      setSelectedShortlistIds((prev) => prev.filter((id) => !idSet.has(id)));
+      setActionMsg(
+        res.shortlisted
+          ? `Shortlisted ${res.updatedCount} team(s) for ${res.round}.`
+          : `Removed ${res.updatedCount} team(s) from shortlist.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update shortlist.');
+    } finally {
+      setSavingShortlist(false);
+    }
+  };
+
+  const handleExportShortlistedExcel = () => {
+    const shortlistedTeams = teams.filter((t) => Boolean(t.isShortlisted));
+    if (shortlistedTeams.length === 0) {
+      setError('No shortlisted teams available to export.');
+      return;
+    }
+    const sheetData = shortlistedTeams.map((t, idx) => ({
+      'S.No': idx + 1,
+      'Team ID': t.teamId,
+      'Team Name': t.teamName,
+      'Team Leader': t.fullName,
+      Gmail: t.gmail,
+      Mobile: `+91 ${t.mobileNumber}`,
+      Mode: t.participationMode || 'Offline',
+      Round: t.shortlistRound || 'Next Round',
+      'Shortlisted At': t.shortlistedAt
+        ? new Date(t.shortlistedAt).toLocaleString('en-IN')
+        : '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(sheetData);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 16 },
+      { wch: 24 },
+      { wch: 24 },
+      { wch: 30 },
+      { wch: 16 },
+      { wch: 10 },
+      { wch: 16 },
+      { wch: 22 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Shortlisted Teams');
+    XLSX.writeFile(wb, 'trinity-hack-2026-shortlisted-teams.xlsx');
+    setActionMsg(`Exported ${shortlistedTeams.length} shortlisted team(s) to Excel.`);
+  };
+
   const handleExportAttendanceExcel = async () => {
     setExportingAttendance(true);
     setError(null);
@@ -679,6 +998,8 @@ export const DashboardPage: React.FC = () => {
       setActiveTab('teams');
     } else if (
       (activeTab === 'admins' ||
+        activeTab === 'shortlist' ||
+        activeTab === 'certificates' ||
         activeTab === 'options' ||
         activeTab === 'pptx' ||
         activeTab === 'spocs' ||
@@ -715,7 +1036,11 @@ export const DashboardPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'attendance' && currentUser && currentUser.role !== 'TEAM_LEADER') {
+    if (
+      (activeTab === 'attendance' || activeTab === 'shortlist') &&
+      currentUser &&
+      currentUser.role !== 'TEAM_LEADER'
+    ) {
       void fetchTeams()
         .then((teamList) => {
           setTeams(teamList);
@@ -1304,6 +1629,14 @@ export const DashboardPage: React.FC = () => {
       title: 'Team Attendance',
       subtitle: 'Displays all teams and shows which teams are Present, Absent, or Unmarked.',
     },
+    shortlist: {
+      title: 'Team Shortlisting',
+      subtitle: 'Search by Team ID, select eligible teams, and shortlist them for the next round.',
+    },
+    certificates: {
+      title: 'Certificate Management',
+      subtitle: 'Upload PPTX templates for Pre-Final & Final rounds and publish personalized certificates.',
+    },
     problems: {
       title: 'Problem Statements',
       subtitle: 'Create, edit, publish, and manage hackathon challenges synced live to the landing page.',
@@ -1848,6 +2181,49 @@ export const DashboardPage: React.FC = () => {
                 {attendanceStats.present}/{teams.length}
               </span>
             </button>
+
+            {canViewExtendedModules && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('shortlist')}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'shortlist'
+                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Award className={`w-4 h-4 ${activeTab === 'shortlist' ? 'text-[#E85D3F]' : ''}`} />
+                  Team Shortlisting
+                </span>
+                <span
+                  className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                    activeTab === 'shortlist'
+                      ? 'bg-[#FCEEE9] text-[#B83B20]'
+                      : 'bg-[#EFE9DE] text-[#635B52]'
+                  }`}
+                >
+                  {shortlistStats.shortlisted}/{teams.length}
+                </span>
+              </button>
+            )}
+
+            {canViewExtendedModules && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('certificates')}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                  activeTab === 'certificates'
+                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <FileText className={`w-4 h-4 ${activeTab === 'certificates' ? 'text-[#E85D3F]' : ''}`} />
+                  Certificates
+                </span>
+              </button>
+            )}
 
             {canViewProblems && (
               <button
@@ -2972,6 +3348,737 @@ export const DashboardPage: React.FC = () => {
                 </div>
               )}
             </>
+          )}
+
+          {/* TAB: TEAM SHORTLISTING */}
+          {activeTab === 'shortlist' && canViewExtendedModules && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                {[
+                  { label: 'Total Teams', value: shortlistStats.total, accent: 'bg-[#171412]', text: 'text-[#171412]' },
+                  { label: 'Shortlisted', value: shortlistStats.shortlisted, accent: 'bg-[#2A6F5B]', text: 'text-[#2A6F5B]' },
+                  { label: 'Eligible', value: shortlistStats.eligible, accent: 'bg-[#8C8275]', text: 'text-[#635B52]' },
+                  { label: 'Selected', value: selectedShortlistIds.length, accent: 'bg-[#E85D3F]', text: 'text-[#B83B20]' },
+                ].map((k) => (
+                  <div key={k.label} className="paper-card rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-[#635B52] truncate">{k.label}</div>
+                      <div className={`font-display text-2xl font-bold mt-1 ${k.text}`}>
+                        {k.value}
+                      </div>
+                    </div>
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${k.accent}`} />
+                  </div>
+                ))}
+              </div>
+
+              {/* Search by Team ID to Shortlist + Filter Bar */}
+              <div className="paper-card rounded-2xl p-3 sm:p-4 space-y-3">
+                <div className="flex flex-col xl:flex-row gap-2.5 sm:gap-3 items-stretch xl:items-center">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={shortlistSearch}
+                      onChange={(e) => setShortlistSearch(e.target.value)}
+                      placeholder="Enter Team ID (e.g. TCEK-TH-0001) to find & shortlist eligible teams..."
+                      className="w-full pl-10 pr-4 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                    />
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0">
+                    <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                      {(
+                        [
+                          { id: 'ALL', label: `All (${shortlistStats.shortlisted + shortlistStats.eligible})` },
+                          { id: 'SHORTLISTED', label: `Shortlisted (${shortlistStats.shortlisted})` },
+                          { id: 'ELIGIBLE', label: `Eligible (${shortlistStats.eligible})` },
+                        ] as const
+                      ).map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setShortlistFilter(st.id)}
+                          className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center whitespace-nowrap ${
+                            shortlistFilter === st.id
+                              ? st.id === 'SHORTLISTED'
+                                ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                                : 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                              : 'text-[#635B52] hover:text-[#171412]'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                      {(['All', 'Offline', 'Online'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setShortlistModeFilter(m)}
+                          className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
+                            shortlistModeFilter === m
+                              ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                              : 'text-[#635B52] hover:text-[#171412]'
+                          }`}
+                        >
+                          {m === 'All' ? 'All Modes' : m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bulk Action Bar for Eligible & Shortlisted Teams */}
+                <div className="pt-2.5 border-t border-[#EFE9DE] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="shortlist-round-input"
+                      className="font-mono-code text-[11px] font-bold uppercase text-[#635B52]"
+                    >
+                      Round:
+                    </label>
+                    <input
+                      id="shortlist-round-input"
+                      type="text"
+                      value={shortlistRound}
+                      onChange={(e) => setShortlistRound(e.target.value)}
+                      placeholder="e.g. Round 2 / Grand Finale"
+                      className="px-3 py-1.5 text-xs rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] w-44"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={savingShortlist || selectedShortlistIds.length === 0}
+                      onClick={() => void handleUpdateShortlist(selectedShortlistIds, true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      Shortlist Selected ({selectedShortlistIds.length})
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={savingShortlist || selectedShortlistIds.length === 0}
+                      onClick={() => void handleUpdateShortlist(selectedShortlistIds, false)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#FCEEE9] border border-[#E4DDD0] hover:border-[#F3D2C9] text-[#B83B20] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Remove Selected
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={shortlistStats.shortlisted === 0}
+                      onClick={handleExportShortlistedExcel}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-xs font-semibold text-[#171412] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#2A6F5B]" />
+                      Export Shortlisted
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {loadingTeams ? (
+                <div className="paper-card rounded-2xl p-12 text-center text-sm text-[#635B52]">
+                  Loading eligible &amp; shortlisted teams...
+                </div>
+              ) : filteredShortlistTeams.length === 0 ? (
+                <div className="paper-card rounded-2xl p-12 text-center space-y-2">
+                  <div className="font-display font-bold text-lg text-[#171412]">
+                    No eligible or shortlisted teams found
+                  </div>
+                  <p className="text-xs text-[#635B52]">
+                    Only teams marked <strong>Team Present</strong> appear as Eligible for shortlisting.
+                  </p>
+                </div>
+              ) : (
+                <div className="paper-card rounded-2xl overflow-hidden">
+                  {/* Mobile Select All */}
+                  <div className="md:hidden px-4 py-2.5 bg-[#F4EFE6] border-b border-[#E4DDD0] flex items-center justify-between">
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#171412] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filteredShortlistTeams.length > 0 &&
+                          filteredShortlistTeams.every((t) =>
+                            selectedShortlistIds.includes(t.teamId)
+                          )
+                        }
+                        onChange={handleSelectAllShortlist}
+                        className="w-4 h-4 accent-[#E85D3F] rounded"
+                      />
+                      Select All ({filteredShortlistTeams.length})
+                    </label>
+                  </div>
+
+                  {/* Mobile Card View */}
+                  <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
+                    {filteredShortlistTeams.map((team, idx) => {
+                      const isShort = Boolean(team.isShortlisted);
+                      const isChecked = selectedShortlistIds.includes(team.teamId);
+                      return (
+                        <div
+                          key={team.teamId}
+                          className={`rounded-2xl bg-[#FFFDF9] border p-4 shadow-2xs space-y-3 ${
+                            isChecked ? 'border-[#E85D3F] ring-2 ring-[#E85D3F]/15' : 'border-[#E4DDD0]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => handleToggleShortlistSelection(team.teamId)}
+                                className="w-4 h-4 accent-[#E85D3F] rounded"
+                              />
+                              <span className="font-mono-code text-[11px] font-semibold text-[#8C8275]">
+                                #{String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-0.5 rounded-md border border-[#F3D2C9]">
+                                {team.teamId}
+                              </span>
+                            </label>
+
+                            <span
+                              className={`font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                isShort
+                                  ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  : 'bg-[#F4EFE6] border-[#E4DDD0] text-[#635B52]'
+                              }`}
+                            >
+                              {isShort
+                                ? `Shortlisted${team.shortlistRound ? ` • ${team.shortlistRound}` : ''}`
+                                : 'Eligible'}
+                            </span>
+                          </div>
+
+                          <div>
+                            <div className="font-display font-bold text-base text-[#171412]">
+                              {team.teamName}
+                            </div>
+                            <div className="text-xs font-medium text-[#635B52] mt-0.5">
+                              Leader: <strong className="text-[#171412]">{team.fullName}</strong> &bull;{' '}
+                              {team.participationMode || 'Offline'}
+                            </div>
+                          </div>
+
+                          <div className="pt-2.5 border-t border-[#EFE9DE]/80 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled={savingShortlist}
+                              onClick={() => void handleUpdateShortlist([team.teamId], !isShort)}
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                isShort
+                                  ? 'bg-[#FCEEE9] text-[#B83B20] border border-[#F3D2C9] hover:bg-[#F9DDD4]'
+                                  : 'bg-[#2A6F5B] text-[#FFFDF9] hover:bg-[#215747]'
+                              }`}
+                            >
+                              <Award className="w-3.5 h-3.5" />
+                              {isShort ? 'Remove Shortlist' : 'Shortlist Team'}
+                            </button>
+
+                            <a
+                              href={`#team-details/${encodeURIComponent(team.teamId)}`}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors whitespace-nowrap"
+                            >
+                              View Details &rarr;
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-215">
+                      <thead>
+                        <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                          <th className="py-3.5 px-4 w-10">
+                            <input
+                              type="checkbox"
+                              aria-label="Select all visible teams"
+                              checked={
+                                filteredShortlistTeams.length > 0 &&
+                                filteredShortlistTeams.every((t) =>
+                                  selectedShortlistIds.includes(t.teamId)
+                                )
+                              }
+                              onChange={handleSelectAllShortlist}
+                              className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
+                            />
+                          </th>
+                          <th className="py-3.5 px-3 w-12">S.No</th>
+                          <th className="py-3.5 px-4 w-36">Team ID</th>
+                          <th className="py-3.5 px-4">Team Name</th>
+                          <th className="py-3.5 px-4">Team Leader</th>
+                          <th className="py-3.5 px-4 w-24">Mode</th>
+                          <th className="py-3.5 px-4 w-44">Shortlist Status</th>
+                          <th className="py-3.5 px-4 w-40 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE9DE] text-sm">
+                        {filteredShortlistTeams.map((team, idx) => {
+                          const isShort = Boolean(team.isShortlisted);
+                          const isChecked = selectedShortlistIds.includes(team.teamId);
+                          return (
+                            <tr
+                              key={team.teamId}
+                              className={`transition-colors ${
+                                isChecked ? 'bg-[#FCEEE9]/35' : 'hover:bg-[#FAF7F2]'
+                              }`}
+                            >
+                              <td className="py-3.5 px-4">
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Select ${team.teamId}`}
+                                  checked={isChecked}
+                                  onChange={() => handleToggleShortlistSelection(team.teamId)}
+                                  className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
+                                />
+                              </td>
+                              <td className="py-3.5 px-3 font-mono-code text-xs font-semibold text-[#8C8275]">
+                                {String(idx + 1).padStart(2, '0')}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-1 rounded-md border border-[#F3D2C9] whitespace-nowrap inline-block">
+                                  {team.teamId}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 font-display font-bold text-[#171412]">
+                                {team.teamName}
+                              </td>
+                              <td className="py-3.5 px-4 font-medium text-[#171412]">
+                                <div>{team.fullName}</div>
+                                <div className="font-mono-code text-[11px] text-[#8C8275]">
+                                  +91 {team.mobileNumber}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <span
+                                  className={`font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                    team.participationMode === 'Online'
+                                      ? 'bg-[#EBF0FA] border-[#D4DFEE] text-[#1E4193]'
+                                      : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  }`}
+                                >
+                                  {team.participationMode || 'Offline'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span
+                                  className={`font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-full border inline-block ${
+                                    isShort
+                                      ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                      : 'bg-[#F4EFE6] border-[#E4DDD0] text-[#635B52]'
+                                  }`}
+                                >
+                                  {isShort
+                                    ? `Shortlisted${
+                                        team.shortlistRound ? ` • ${team.shortlistRound}` : ''
+                                      }`
+                                    : 'Eligible'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={savingShortlist}
+                                    onClick={() =>
+                                      void handleUpdateShortlist([team.teamId], !isShort)
+                                    }
+                                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                                      isShort
+                                        ? 'bg-[#FCEEE9] text-[#B83B20] border border-[#F3D2C9] hover:bg-[#F9DDD4]'
+                                        : 'bg-[#2A6F5B] text-[#FFFDF9] hover:bg-[#215747]'
+                                    }`}
+                                  >
+                                    <Award className="w-3 h-3" />
+                                    {isShort ? 'Remove' : 'Shortlist'}
+                                  </button>
+                                  <a
+                                    href={`#team-details/${encodeURIComponent(team.teamId)}`}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-[11px] font-semibold transition-colors"
+                                  >
+                                    Details &rarr;
+                                  </a>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* TAB: CERTIFICATE MANAGEMENT */}
+          {activeTab === 'certificates' && canViewExtendedModules && (
+            <div className="space-y-6">
+              {/* Stage PPTX Templates */}
+              <div className="grid md:grid-cols-2 gap-4">
+                {(
+                  [
+                    {
+                      stage: 'PRE_FINAL' as const,
+                      title: 'Pre-Final Round Template (.pptx)',
+                      subtitle: 'For eligible participants marked Present in Team Attendance.',
+                      info: certTemplates.preFinal,
+                    },
+                    {
+                      stage: 'FINAL' as const,
+                      title: 'Final Round Template (.pptx)',
+                      subtitle: 'For eligible Present participants in Shortlisted teams.',
+                      info: certTemplates.final,
+                    },
+                  ] as const
+                ).map((tpl) => (
+                  <div key={tpl.stage} className="paper-card rounded-2xl p-5 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-display font-bold text-base text-[#171412]">
+                          {tpl.title}
+                        </h3>
+                        <p className="text-xs text-[#635B52] mt-0.5">{tpl.subtitle}</p>
+                      </div>
+                      <span
+                        className={`font-mono-code text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border shrink-0 ${
+                          tpl.info.found
+                            ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                            : 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
+                        }`}
+                      >
+                        {tpl.info.found ? 'Uploaded' : 'Not Uploaded'}
+                      </span>
+                    </div>
+
+                    {tpl.info.found && (
+                      <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#171412] truncate">
+                            {tpl.info.filename}
+                          </div>
+                          <div className="font-mono-code text-[10px] text-[#8C8275]">
+                            {tpl.info.fileSize ? `${(tpl.info.fileSize / 1024).toFixed(1)} KB` : ''}
+                            {tpl.info.updatedAt
+                              ? ` • ${new Date(tpl.info.updatedAt).toLocaleString('en-IN')}`
+                              : ''}
+                          </div>
+                        </div>
+                        {canManageTeams && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCertTemplate(tpl.stage)}
+                            className="p-1.5 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] cursor-pointer shrink-0"
+                            title="Delete template"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {canManageTeams && (
+                      <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        {certUploadingStage === tpl.stage
+                          ? 'Uploading...'
+                          : tpl.info.found
+                            ? 'Replace PPTX Template'
+                            : 'Upload PPTX Template'}
+                        <input
+                          type="file"
+                          accept=".pptx"
+                          className="hidden"
+                          disabled={certUploadingStage === tpl.stage}
+                          onChange={(e) => void handleUploadCertTemplate(tpl.stage, e)}
+                        />
+                      </label>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Stage Selector & Generate Bar */}
+              <div className="paper-card rounded-2xl p-4 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="inline-flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl self-start">
+                    {(
+                      [
+                        { id: 'PRE_FINAL', label: 'Pre-Final Round' },
+                        { id: 'FINAL', label: 'Final Round' },
+                      ] as const
+                    ).map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setCertStage(s.id);
+                          setSelectedCertKeys([]);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                          certStage === s.id
+                            ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 lg:max-w-2xl">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={certSearch}
+                        onChange={(e) => setCertSearch(e.target.value)}
+                        placeholder="Search eligible participant, Team ID, or Certificate ID..."
+                        className="w-full pl-10 pr-4 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={generatingCerts || selectedCertKeys.length === 0}
+                      onClick={() => void handleGenerateAndPublishCerts()}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                    >
+                      {generatingCerts ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Award className="w-3.5 h-3.5" />
+                      )}
+                      {generatingCerts
+                        ? 'Generating...'
+                        : `Generate & Publish (${selectedCertKeys.length})`}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Eligible Participants List */}
+              {loadingCertParticipants ? (
+                <div className="paper-card rounded-2xl p-12 text-center text-sm text-[#635B52]">
+                  Loading eligible participants...
+                </div>
+              ) : filteredCertParticipants.length === 0 ? (
+                <div className="paper-card rounded-2xl p-12 text-center space-y-2">
+                  <div className="font-display font-bold text-lg text-[#171412]">
+                    No Eligible Participants for{' '}
+                    {certStage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'}
+                  </div>
+                  <p className="text-xs text-[#635B52]">
+                    {certStage === 'FINAL'
+                      ? 'Participants must belong to a Shortlisted team and have both Team Present and individual Present marked.'
+                      : 'Participants must have both Team Present and individual Present marked in Attendance.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="paper-card rounded-2xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-205">
+                      <thead>
+                        <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                          <th className="py-3.5 px-4 w-10">
+                            <input
+                              type="checkbox"
+                              aria-label="Select all eligible participants"
+                              checked={
+                                filteredCertParticipants.length > 0 &&
+                                filteredCertParticipants.every((p) =>
+                                  selectedCertKeys.includes(p.participantKey)
+                                )
+                              }
+                              onChange={() => {
+                                const visible = filteredCertParticipants.map(
+                                  (p) => p.participantKey
+                                );
+                                const allSel =
+                                  visible.length > 0 &&
+                                  visible.every((k) => selectedCertKeys.includes(k));
+                                setSelectedCertKeys(
+                                  allSel
+                                    ? selectedCertKeys.filter((k) => !visible.includes(k))
+                                    : Array.from(new Set([...selectedCertKeys, ...visible]))
+                                );
+                              }}
+                              className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
+                            />
+                          </th>
+                          <th className="py-3.5 px-4 w-32">Team ID</th>
+                          <th className="py-3.5 px-4">Participant</th>
+                          <th className="py-3.5 px-4">Team Name</th>
+                          <th className="py-3.5 px-4 w-28">Status</th>
+                          <th className="py-3.5 px-4 w-44">Certificate ID</th>
+                          <th className="py-3.5 px-4 w-32 text-right">Preview</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE9DE] text-sm">
+                        {filteredCertParticipants.map((p) => {
+                          const isChecked = selectedCertKeys.includes(p.participantKey);
+                          const localPreview =
+                            certPreviewMap[`${certStage}:${p.participantKey}`];
+                          return (
+                            <tr
+                              key={p.participantKey}
+                              className={isChecked ? 'bg-[#FCEEE9]/35' : 'hover:bg-[#FAF7F2]'}
+                            >
+                              <td className="py-3.5 px-4">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() =>
+                                    setSelectedCertKeys((prev) =>
+                                      prev.includes(p.participantKey)
+                                        ? prev.filter((k) => k !== p.participantKey)
+                                        : [...prev, p.participantKey]
+                                    )
+                                  }
+                                  className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
+                                />
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-1 rounded-md border border-[#F3D2C9]">
+                                  {p.teamId}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="font-semibold text-[#171412]">
+                                  {p.participantName}
+                                </div>
+                                <div className="text-[11px] text-[#635B52]">
+                                  {p.participantRole}
+                                  {p.participantEmail ? ` • ${p.participantEmail}` : ''}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 font-medium text-[#171412]">
+                                {p.teamName}
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <span className="font-mono-code text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747]">
+                                  Eligible
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                {p.hasCertificate ? (
+                                  <span className="font-mono-code text-xs font-bold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2.5 py-1 rounded-md">
+                                    {p.certificateId}
+                                  </span>
+                                ) : (
+                                  <span className="font-mono-code text-[11px] text-[#8C8275]">
+                                    Pending
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                {localPreview ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setActiveCertPreview({
+                                        participantName: p.participantName,
+                                        certificateId: p.certificateId,
+                                        stage: certStage,
+                                        imageData: localPreview,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    View
+                                  </button>
+                                ) : p.hasCertificate ? (
+                                  <span className="text-[11px] font-semibold text-[#215747]">
+                                    Published
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-[#8C8275]">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Admin Certificate Preview Modal */}
+              {activeCertPreview && (
+                <div
+                  className="fixed inset-0 z-50 bg-[#171412]/65 backdrop-blur-xs flex items-center justify-center p-4"
+                  onClick={() => setActiveCertPreview(null)}
+                >
+                  <div
+                    className="w-full max-w-4xl paper-card rounded-3xl p-5 space-y-4 shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-display font-bold text-base text-[#171412]">
+                          {activeCertPreview.participantName} &mdash;{' '}
+                          <span className="font-mono-code text-[#B83B20]">
+                            {activeCertPreview.certificateId}
+                          </span>
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadDataUrl(
+                              activeCertPreview.imageData,
+                              `${activeCertPreview.certificateId}.png`
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          PNG
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadCertificateAsPdf(
+                              activeCertPreview.imageData,
+                              `${activeCertPreview.certificateId}.pdf`
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveCertPreview(null)}
+                          className="p-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <img
+                      src={activeCertPreview.imageData}
+                      alt={activeCertPreview.certificateId}
+                      className="w-full rounded-2xl border border-[#E4DDD0]"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           {/* TAB 2: PROBLEM STATEMENTS MANAGEMENT */}

@@ -126,6 +126,10 @@ export async function ensureSchema(): Promise<void> {
       leader_attendance TEXT NOT NULL DEFAULT 'UNMARKED',
       attendance_updated_at TEXT NOT NULL DEFAULT '',
       attendance_updated_by TEXT NOT NULL DEFAULT '',
+      is_shortlisted INTEGER NOT NULL DEFAULT 0,
+      shortlisted_at TEXT NOT NULL DEFAULT '',
+      shortlisted_by TEXT NOT NULL DEFAULT '',
+      shortlist_round TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS team_members (
@@ -211,6 +215,22 @@ export async function ensureSchema(): Promise<void> {
       status TEXT NOT NULL DEFAULT 'OPEN',
       created_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS certificates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      certificate_id TEXT UNIQUE NOT NULL,
+      stage TEXT NOT NULL,
+      team_id TEXT NOT NULL,
+      team_name TEXT NOT NULL,
+      participant_key TEXT NOT NULL,
+      participant_name TEXT NOT NULL,
+      participant_email TEXT NOT NULL DEFAULT '',
+      participant_role TEXT NOT NULL DEFAULT 'Member',
+      image_data TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PUBLISHED',
+      issued_by_email TEXT NOT NULL DEFAULT '',
+      issued_at TEXT NOT NULL,
+      UNIQUE(stage, participant_key)
+    )`,
     `CREATE TRIGGER IF NOT EXISTS prevent_ps_id_update
      BEFORE UPDATE OF ps_id ON problem_statements
      FOR EACH ROW
@@ -224,6 +244,12 @@ export async function ensureSchema(): Promise<void> {
     },
     {
       sql: `INSERT OR IGNORE INTO problem_statement_sequences (name, last_seq) VALUES ('TEAM_ID', 0)`,
+    },
+    {
+      sql: `INSERT OR IGNORE INTO problem_statement_sequences (name, last_seq) VALUES ('CERT_PF', 0)`,
+    },
+    {
+      sql: `INSERT OR IGNORE INTO problem_statement_sequences (name, last_seq) VALUES ('CERT_FN', 0)`,
     },
     {
       sql: `UPDATE problem_statement_sequences
@@ -276,6 +302,10 @@ export async function ensureSchema(): Promise<void> {
     `ALTER TABLE registered_teams ADD COLUMN leader_attendance TEXT NOT NULL DEFAULT 'UNMARKED'`,
     `ALTER TABLE registered_teams ADD COLUMN attendance_updated_at TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE registered_teams ADD COLUMN attendance_updated_by TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN is_shortlisted INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE registered_teams ADD COLUMN shortlisted_at TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN shortlisted_by TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN shortlist_round TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE team_members ADD COLUMN attendance TEXT NOT NULL DEFAULT 'UNMARKED'`,
   ];
   for (const sql of teamAlterColumns) {

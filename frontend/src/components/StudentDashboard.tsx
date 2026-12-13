@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Award,
   CheckCircle2,
+  Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   FileUp,
   Loader2,
@@ -25,16 +28,19 @@ import {
   fetchPublicProblemStatements,
   fetchRegistrationOptions,
   fetchSubmissionPdfBlob,
+  fetchTeamCertificates,
   fetchTeamProfile,
   fetchTeams,
   ProblemStatementRecord,
   ProjectSubmissionRecord,
+  PublishedCertificateRecord,
   RegisteredTeam,
   saveProjectSubmission,
   TeamMemberInput,
   TeamMemberRecord,
   updateTeamMember,
 } from '../lib/api';
+import { downloadCertificateAsPdf, downloadDataUrl } from '../lib/certificateGenerator';
 
 type StudentTab = 'team' | 'submission';
 
@@ -86,12 +92,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [pdfFileSize, setPdfFileSize] = useState(0);
   const [savingSubmission, setSavingSubmission] = useState(false);
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
+  const [certificates, setCertificates] = useState<PublishedCertificateRecord[]>([]);
+  const [viewingCertificate, setViewingCertificate] = useState<PublishedCertificateRecord | null>(null);
 
   const loadStudentData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [profile, psRes, regOpts] = await Promise.all([
+      const [profile, psRes, regOpts, certs] = await Promise.all([
         fetchTeamProfile(),
         fetchPublicProblemStatements().catch(() => ({
           items: [],
@@ -104,10 +112,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           departments: [],
           teamRoles: [],
         })),
+        fetchTeamCertificates().catch(() => [] as PublishedCertificateRecord[]),
       ]);
       setTeam(profile.team);
       setMembers(Array.isArray(profile.members) ? profile.members : []);
       setSubmission(profile.submission);
+      setCertificates(Array.isArray(certs) ? certs : []);
       setPublishedProblems(Array.isArray(psRes.items) ? psRes.items : []);
       const roles = Array.isArray(regOpts.teamRoles)
         ? regOpts.teamRoles.map((r) => r.value).filter(Boolean)
@@ -1156,6 +1166,169 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     </div>
                   </div>
                 </form>
+              )}
+
+              {/* Published Certificates for this Team */}
+              <div className="paper-card rounded-2xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] flex items-center justify-center shrink-0">
+                      <Award className="w-4 h-4 text-[#2A6F5B]" />
+                    </div>
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        Team Certificates
+                      </h2>
+                      <p className="text-xs text-[#635B52]">
+                        View and download personalized certificates published for your team members.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-mono-code text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412]">
+                    {certificates.length} Published
+                  </span>
+                </div>
+
+                {certificates.length === 0 ? (
+                  <p className="text-xs text-[#8C8275] py-4">
+                    No certificates have been published for your team yet.
+                  </p>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {certificates.map((cert) => (
+                      <div
+                        key={cert.certificateId}
+                        className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-display font-bold text-sm text-[#171412] truncate">
+                              {cert.participantName}
+                            </div>
+                            <div className="text-[11px] text-[#635B52]">
+                              {cert.participantRole}
+                            </div>
+                          </div>
+                          <span
+                            className={`font-mono-code text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border shrink-0 ${
+                              cert.stage === 'FINAL'
+                                ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                            }`}
+                          >
+                            {cert.stage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-mono-code font-bold text-[#B83B20]">
+                            ID: {cert.certificateId}
+                          </span>
+                          <span className="text-[#8C8275]">
+                            {new Date(cert.issuedAt).toLocaleDateString('en-IN')}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE9DE]">
+                          <button
+                            type="button"
+                            onClick={() => setViewingCertificate(cert)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            View
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadDataUrl(cert.imageData, `${cert.certificateId}.png`)
+                            }
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            PNG
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void downloadCertificateAsPdf(
+                                cert.imageData,
+                                `${cert.certificateId}.pdf`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            PDF
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {viewingCertificate && (
+                <div
+                  className="fixed inset-0 z-50 bg-[#171412]/65 backdrop-blur-xs flex items-center justify-center p-4"
+                  onClick={() => setViewingCertificate(null)}
+                >
+                  <div
+                    className="w-full max-w-4xl paper-card rounded-3xl p-5 space-y-4 shadow-2xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-display font-bold text-base text-[#171412]">
+                          {viewingCertificate.participantName} &mdash;{' '}
+                          <span className="font-mono-code text-[#B83B20]">
+                            {viewingCertificate.certificateId}
+                          </span>
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadDataUrl(
+                              viewingCertificate.imageData,
+                              `${viewingCertificate.certificateId}.png`
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          PNG
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadCertificateAsPdf(
+                              viewingCertificate.imageData,
+                              `${viewingCertificate.certificateId}.pdf`
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewingCertificate(null)}
+                          className="p-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <img
+                      src={viewingCertificate.imageData}
+                      alt={viewingCertificate.certificateId}
+                      className="w-full rounded-2xl border border-[#E4DDD0]"
+                    />
+                  </div>
+                </div>
               )}
             </>
           )}

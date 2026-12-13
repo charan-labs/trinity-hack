@@ -353,6 +353,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
                          rt.registration_type, rt.college_name, rt.course_type, rt.department_code,
                          rt.role_designation, rt.organization_name, rt.participation_mode,
                          rt.team_attendance, rt.leader_attendance, rt.attendance_updated_at, rt.attendance_updated_by,
+                         rt.is_shortlisted, rt.shortlisted_at, rt.shortlisted_by, rt.shortlist_round,
                          COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id), 0) AS member_count,
                          COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'PRESENT'), 0) AS member_present_count,
                          COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'ABSENT'), 0) AS member_absent_count,
@@ -380,6 +381,10 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           leaderAttendance: String(r.leader_attendance || 'UNMARKED'),
           attendanceUpdatedAt: String(r.attendance_updated_at ?? ''),
           attendanceUpdatedBy: String(r.attendance_updated_by ?? ''),
+          isShortlisted: Boolean(Number(r.is_shortlisted ?? 0)),
+          shortlistedAt: String(r.shortlisted_at ?? ''),
+          shortlistedBy: String(r.shortlisted_by ?? ''),
+          shortlistRound: String(r.shortlist_round ?? ''),
           memberCount: Number(r.member_count ?? 0),
           memberPresentCount: Number(r.member_present_count ?? 0),
           memberAbsentCount: Number(r.member_absent_count ?? 0),
@@ -398,6 +403,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
                 rt.registration_type, rt.college_name, rt.course_type, rt.department_code,
                 rt.role_designation, rt.organization_name, rt.participation_mode,
                 rt.team_attendance, rt.leader_attendance, rt.attendance_updated_at, rt.attendance_updated_by,
+                rt.is_shortlisted, rt.shortlisted_at, rt.shortlisted_by, rt.shortlist_round,
                 COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id), 0) AS member_count,
                 COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'PRESENT'), 0) AS member_present_count,
                 COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'ABSENT'), 0) AS member_absent_count,
@@ -423,6 +429,10 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         leaderAttendance: String(r.leader_attendance || 'UNMARKED'),
         attendanceUpdatedAt: String(r.attendance_updated_at ?? ''),
         attendanceUpdatedBy: String(r.attendance_updated_by ?? ''),
+        isShortlisted: Boolean(Number(r.is_shortlisted ?? 0)),
+        shortlistedAt: String(r.shortlisted_at ?? ''),
+        shortlistedBy: String(r.shortlisted_by ?? ''),
+        shortlistRound: String(r.shortlist_round ?? ''),
         memberCount: Number(r.member_count ?? 0),
         memberPresentCount: Number(r.member_present_count ?? 0),
         memberAbsentCount: Number(r.member_absent_count ?? 0),
@@ -496,6 +506,100 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       sendJson(res, 200, { rows });
+      return;
+    }
+
+    // Admin / Developer / SPOC: Shortlist or un-shortlist teams for next round
+    if (
+      (req.method === 'PATCH' || req.method === 'POST') &&
+      pathname === '/api/teams/shortlist'
+    ) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Only organizers can shortlist teams.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const rawIds = Array.isArray(body.teamIds) ? body.teamIds : [];
+      const teamIds = Array.from(
+        new Set(rawIds.map((id) => String(id || '').trim()).filter(Boolean))
+      );
+      if (teamIds.length === 0) {
+        sendJson(res, 400, { error: 'Please select at least one team.' });
+        return;
+      }
+
+      const shortlisted = Boolean(body.shortlisted);
+      const placeholders = teamIds.map(() => '?').join(', ');
+
+      if (shortlisted) {
+        const checkRes = await dbExecute([
+          {
+            sql: `SELECT team_id, team_attendance FROM registered_teams WHERE team_id IN (${placeholders})`,
+            args: teamIds.map((tid) => ({ type: 'text' as const, value: tid })),
+          },
+        ]);
+        const ineligible = mapRows(checkRes[0]).filter(
+          (r) => String(r.team_attendance || 'UNMARKED').toUpperCase() !== 'PRESENT'
+        );
+        if (ineligible.length > 0) {
+          sendJson(res, 400, {
+            error: `Only teams marked as Team Present are eligible to be shortlisted (${ineligible
+              .map((r) => String(r.team_id))
+              .join(', ')}).`,
+          });
+          return;
+        }
+      }
+
+      const round = shortlisted
+        ? String(body.round || 'Next Round').trim().slice(0, 60) || 'Next Round'
+        : '';
+      const now = shortlisted ? new Date().toISOString() : '';
+      const updatedBy = shortlisted ? actor.email : '';
+
+      await dbExecute([
+        {
+          sql: `UPDATE registered_teams
+                SET is_shortlisted = ?,
+                    shortlisted_at = ?,
+                    shortlisted_by = ?,
+                    shortlist_round = ?
+                WHERE team_id IN (${placeholders})`,
+          args: [
+            { type: 'integer', value: shortlisted ? '1' : '0' },
+            { type: 'text', value: now },
+            { type: 'text', value: updatedBy },
+            { type: 'text', value: round },
+            ...teamIds.map((tid) => ({ type: 'text' as const, value: tid })),
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: shortlisted ? 'SHORTLIST_TEAMS' : 'UNSHORTLIST_TEAMS',
+        target: teamIds.join(', '),
+        details: shortlisted
+          ? `Shortlisted ${teamIds.length} team(s) for ${round}.`
+          : `Removed ${teamIds.length} team(s) from shortlist.`,
+      });
+
+      sendJson(res, 200, {
+        ok: true,
+        updatedCount: teamIds.length,
+        shortlisted,
+        round,
+        shortlistedAt: now,
+        shortlistedBy: updatedBy,
+      });
       return;
     }
 
@@ -3254,6 +3358,517 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       });
 
       sendJson(res, 200, { ok: true, updatedAt: now });
+      return;
+    }
+
+    // Certificate Management: Get uploaded PPTX template metadata (Pre-Final & Final)
+    if (req.method === 'GET' && pathname === '/api/admin/certificates/templates') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+
+      const tplRes = await dbExecute([
+        `SELECT key, filename, file_size, uploaded_by_email, updated_at
+         FROM official_templates
+         WHERE key IN ('CERT_TEMPLATE_PRE_FINAL', 'CERT_TEMPLATE_FINAL')`,
+      ]);
+      const rows = mapRows(tplRes[0]);
+      const mapRow = (k: string) => {
+        const r = rows.find((item) => item.key === k);
+        return r
+          ? {
+              found: true,
+              filename: String(r.filename),
+              fileSize: Number(r.file_size ?? 0),
+              uploadedByEmail: String(r.uploaded_by_email ?? ''),
+              updatedAt: String(r.updated_at),
+            }
+          : { found: false };
+      };
+      sendJson(res, 200, {
+        preFinal: mapRow('CERT_TEMPLATE_PRE_FINAL'),
+        final: mapRow('CERT_TEMPLATE_FINAL'),
+      });
+      return;
+    }
+
+    // Certificate Management: Upload PPTX template for Pre-Final or Final stage
+    if (req.method === 'POST' && pathname === '/api/admin/certificates/templates') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Only DEVELOPER or CO-ORDINATOR can upload templates.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const stage = String(body.stage || '').trim().toUpperCase();
+      if (stage !== 'PRE_FINAL' && stage !== 'FINAL') {
+        sendJson(res, 400, { error: 'Stage must be PRE_FINAL or FINAL.' });
+        return;
+      }
+
+      const validated = validateUploadedFile(body.filename, body.fileData, 'pptx', 15 * 1024 * 1024);
+      const cleanBase64 = validated.dataUrl.replace(/^data:[^;]+;base64,/, '');
+      const tplKey = stage === 'FINAL' ? 'CERT_TEMPLATE_FINAL' : 'CERT_TEMPLATE_PRE_FINAL';
+      const now = new Date().toISOString();
+
+      await dbExecute([
+        {
+          sql: `INSERT INTO official_templates (key, filename, file_data, file_size, uploaded_by_email, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                  filename = excluded.filename,
+                  file_data = excluded.file_data,
+                  file_size = excluded.file_size,
+                  uploaded_by_email = excluded.uploaded_by_email,
+                  updated_at = excluded.updated_at`,
+          args: [
+            { type: 'text', value: tplKey },
+            { type: 'text', value: validated.filename },
+            { type: 'text', value: cleanBase64 },
+            { type: 'integer', value: String(validated.size) },
+            { type: 'text', value: actor.email },
+            { type: 'text', value: now },
+          ],
+        },
+      ]);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPLOAD_CERT_TEMPLATE',
+        target: `${stage}: ${validated.filename}`,
+        details: `Uploaded ${stage} certificate PPTX template (${(validated.size / 1024).toFixed(1)} KB).`,
+      });
+
+      sendJson(res, 200, {
+        ok: true,
+        stage,
+        filename: validated.filename,
+        fileSize: validated.size,
+        updatedAt: now,
+      });
+      return;
+    }
+
+    // Certificate Management: Download raw PPTX template (base64) for rendering/download
+    if (req.method === 'GET' && pathname === '/api/admin/certificates/templates/download') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+      const stage = (url.searchParams.get('stage') || '').trim().toUpperCase();
+      if (stage !== 'PRE_FINAL' && stage !== 'FINAL') {
+        sendJson(res, 400, { error: 'Stage must be PRE_FINAL or FINAL.' });
+        return;
+      }
+      const tplKey = stage === 'FINAL' ? 'CERT_TEMPLATE_FINAL' : 'CERT_TEMPLATE_PRE_FINAL';
+      const tplRes = await dbExecute([
+        {
+          sql: `SELECT filename, file_data FROM official_templates WHERE key = ?`,
+          args: [{ type: 'text', value: tplKey }],
+        },
+      ]);
+      const row = mapRows(tplRes[0])[0];
+      if (!row) {
+        sendJson(res, 404, { error: 'Certificate PPTX template not uploaded for this stage yet.' });
+        return;
+      }
+      sendJson(res, 200, {
+        filename: String(row.filename),
+        fileData: String(row.file_data),
+      });
+      return;
+    }
+
+    // Certificate Management: Delete PPTX template
+    if (req.method === 'DELETE' && pathname === '/api/admin/certificates/templates') {
+      const actor = await authenticateRequest(req);
+      if (!actor || !isAdminOrDev(actor.role)) {
+        sendJson(res, 403, { error: 'Forbidden: Developer or Co-ordinator access required.' });
+        return;
+      }
+      const stage = (url.searchParams.get('stage') || '').trim().toUpperCase();
+      if (stage !== 'PRE_FINAL' && stage !== 'FINAL') {
+        sendJson(res, 400, { error: 'Stage must be PRE_FINAL or FINAL.' });
+        return;
+      }
+      const tplKey = stage === 'FINAL' ? 'CERT_TEMPLATE_FINAL' : 'CERT_TEMPLATE_PRE_FINAL';
+      await dbExecute([
+        {
+          sql: `DELETE FROM official_templates WHERE key = ?`,
+          args: [{ type: 'text', value: tplKey }],
+        },
+      ]);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // Certificate Management: List eligible participants for a stage
+    if (req.method === 'GET' && pathname === '/api/admin/certificates/eligible') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+      const stage = (url.searchParams.get('stage') || 'PRE_FINAL').trim().toUpperCase();
+      if (stage !== 'PRE_FINAL' && stage !== 'FINAL') {
+        sendJson(res, 400, { error: 'Stage must be PRE_FINAL or FINAL.' });
+        return;
+      }
+
+      const [teamsRes, membersRes, certsRes] = await dbExecute([
+        `SELECT team_id, team_name, full_name, gmail, participation_mode,
+                team_attendance, leader_attendance, is_shortlisted
+         FROM registered_teams ORDER BY id ASC`,
+        `SELECT id, team_id, full_name, email, role_in_team, attendance
+         FROM team_members ORDER BY team_id ASC, id ASC`,
+        {
+          sql: `SELECT certificate_id, participant_key, issued_at
+                FROM certificates WHERE stage = ?`,
+          args: [{ type: 'text', value: stage }],
+        },
+      ]);
+
+      const certByParticipant = new Map<string, { certificateId: string; issuedAt: string }>();
+      for (const c of mapRows(certsRes)) {
+        certByParticipant.set(String(c.participant_key), {
+          certificateId: String(c.certificate_id),
+          issuedAt: String(c.issued_at),
+        });
+      }
+
+      const membersByTeam = new Map<string, Array<Record<string, string | number | null>>>();
+      for (const m of mapRows(membersRes)) {
+        const tid = String(m.team_id);
+        const list = membersByTeam.get(tid) || [];
+        list.push(m);
+        membersByTeam.set(tid, list);
+      }
+
+      const participants: Array<{
+        participantKey: string;
+        teamId: string;
+        teamName: string;
+        participantName: string;
+        participantEmail: string;
+        participantRole: string;
+        mode: string;
+        status: 'Eligible';
+        hasCertificate: boolean;
+        certificateId: string;
+        issuedAt: string;
+      }> = [];
+
+      for (const t of mapRows(teamsRes)) {
+        const tid = String(t.team_id);
+        const teamPresent = String(t.team_attendance || 'UNMARKED').toUpperCase() === 'PRESENT';
+        const isShortlisted = Boolean(Number(t.is_shortlisted ?? 0));
+        const teamEligible = stage === 'FINAL' ? teamPresent && isShortlisted : teamPresent;
+        if (!teamEligible) continue;
+
+        const mode = String(t.participation_mode || 'Offline');
+        if (String(t.leader_attendance || 'UNMARKED').toUpperCase() === 'PRESENT') {
+          const key = `LEADER:${tid}`;
+          const cert = certByParticipant.get(key);
+          participants.push({
+            participantKey: key,
+            teamId: tid,
+            teamName: String(t.team_name),
+            participantName: String(t.full_name),
+            participantEmail: String(t.gmail || ''),
+            participantRole: 'Team Leader',
+            mode,
+            status: 'Eligible',
+            hasCertificate: Boolean(cert),
+            certificateId: cert?.certificateId || '',
+            issuedAt: cert?.issuedAt || '',
+          });
+        }
+
+        for (const m of membersByTeam.get(tid) || []) {
+          if (String(m.attendance || 'UNMARKED').toUpperCase() !== 'PRESENT') continue;
+          const key = `MEMBER:${Number(m.id)}`;
+          const cert = certByParticipant.get(key);
+          participants.push({
+            participantKey: key,
+            teamId: tid,
+            teamName: String(t.team_name),
+            participantName: String(m.full_name),
+            participantEmail: String(m.email || ''),
+            participantRole: String(m.role_in_team || 'Member'),
+            mode,
+            status: 'Eligible',
+            hasCertificate: Boolean(cert),
+            certificateId: cert?.certificateId || '',
+            issuedAt: cert?.issuedAt || '',
+          });
+        }
+      }
+
+      sendJson(res, 200, { stage, participants });
+      return;
+    }
+
+    // Certificate Management: Allocate unique Certificate IDs for eligible participants
+    if (req.method === 'POST' && pathname === '/api/admin/certificates/allocate-ids') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const stage = String(body.stage || '').trim().toUpperCase();
+      if (stage !== 'PRE_FINAL' && stage !== 'FINAL') {
+        sendJson(res, 400, { error: 'Stage must be PRE_FINAL or FINAL.' });
+        return;
+      }
+      const rawKeys = Array.isArray(body.participantKeys) ? body.participantKeys : [];
+      const participantKeys = Array.from(
+        new Set(rawKeys.map((k) => String(k || '').trim()).filter(Boolean))
+      );
+      if (participantKeys.length === 0) {
+        sendJson(res, 400, { error: 'Please select at least one eligible participant.' });
+        return;
+      }
+
+      const [teamsRes, membersRes, existingCertsRes] = await dbExecute([
+        `SELECT team_id, team_name, full_name, gmail, team_attendance, leader_attendance, is_shortlisted
+         FROM registered_teams`,
+        `SELECT id, team_id, full_name, email, role_in_team, attendance FROM team_members`,
+        {
+          sql: `SELECT participant_key, certificate_id FROM certificates WHERE stage = ?`,
+          args: [{ type: 'text', value: stage }],
+        },
+      ]);
+
+      const teamMap = new Map(mapRows(teamsRes).map((t) => [String(t.team_id), t]));
+      const memberMap = new Map(mapRows(membersRes).map((m) => [Number(m.id), m]));
+      const existingMap = new Map(
+        mapRows(existingCertsRes).map((c) => [String(c.participant_key), String(c.certificate_id)])
+      );
+
+      const seqName = stage === 'FINAL' ? 'CERT_FN' : 'CERT_PF';
+      const prefix = stage === 'FINAL' ? 'TH2K26-FN-' : 'TH2K26-PF-';
+
+      const allocations: Array<{
+        participantKey: string;
+        certificateId: string;
+        teamId: string;
+        teamName: string;
+        participantName: string;
+        participantEmail: string;
+        participantRole: string;
+      }> = [];
+
+      for (const pKey of participantKeys) {
+        let teamId = '';
+        let participantName = '';
+        let participantEmail = '';
+        let participantRole = 'Member';
+        let individualPresent = false;
+
+        if (pKey.startsWith('LEADER:')) {
+          teamId = pKey.slice('LEADER:'.length);
+          const t = teamMap.get(teamId);
+          if (!t) {
+            sendJson(res, 400, { error: `Participant not found for ${pKey}.` });
+            return;
+          }
+          participantName = String(t.full_name);
+          participantEmail = String(t.gmail || '');
+          participantRole = 'Team Leader';
+          individualPresent = String(t.leader_attendance || 'UNMARKED').toUpperCase() === 'PRESENT';
+        } else if (pKey.startsWith('MEMBER:')) {
+          const memberId = Number(pKey.slice('MEMBER:'.length));
+          const m = memberMap.get(memberId);
+          if (!m) {
+            sendJson(res, 400, { error: `Participant not found for ${pKey}.` });
+            return;
+          }
+          teamId = String(m.team_id);
+          participantName = String(m.full_name);
+          participantEmail = String(m.email || '');
+          participantRole = String(m.role_in_team || 'Member');
+          individualPresent = String(m.attendance || 'UNMARKED').toUpperCase() === 'PRESENT';
+        } else {
+          sendJson(res, 400, { error: `Invalid participant key: ${pKey}` });
+          return;
+        }
+
+        const team = teamMap.get(teamId);
+        const teamPresent = team && String(team.team_attendance || 'UNMARKED').toUpperCase() === 'PRESENT';
+        const isShortlisted = team && Boolean(Number(team.is_shortlisted ?? 0));
+        const eligible =
+          Boolean(team) &&
+          teamPresent &&
+          individualPresent &&
+          (stage === 'FINAL' ? isShortlisted : true);
+
+        if (!eligible) {
+          sendJson(res, 400, {
+            error: `Participant ${participantName} (${teamId}) is not Eligible for ${stage} certificates.`,
+          });
+          return;
+        }
+
+        let certificateId = existingMap.get(pKey) || '';
+        if (!certificateId) {
+          const seqRes = await dbExecute([
+            {
+              sql: `UPDATE problem_statement_sequences SET last_seq = last_seq + 1 WHERE name = ? RETURNING last_seq`,
+              args: [{ type: 'text', value: seqName }],
+            },
+          ]);
+          const nextSeq = Number(mapRows(seqRes[0])[0]?.last_seq ?? 1);
+          certificateId = `${prefix}${String(nextSeq).padStart(4, '0')}`;
+        }
+
+        allocations.push({
+          participantKey: pKey,
+          certificateId,
+          teamId,
+          teamName: String(team?.team_name || ''),
+          participantName,
+          participantEmail,
+          participantRole,
+        });
+      }
+
+      sendJson(res, 200, { stage, allocations });
+      return;
+    }
+
+    // Certificate Management: Publish generated certificates
+    if (req.method === 'POST' && pathname === '/api/admin/certificates/publish') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Insufficient permissions.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const stage = String(body.stage || '').trim().toUpperCase();
+      if (stage !== 'PRE_FINAL' && stage !== 'FINAL') {
+        sendJson(res, 400, { error: 'Stage must be PRE_FINAL or FINAL.' });
+        return;
+      }
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (items.length === 0) {
+        sendJson(res, 400, { error: 'No generated certificates provided.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const statements = items.map((item: Record<string, unknown>) => ({
+        sql: `INSERT INTO certificates (
+                certificate_id, stage, team_id, team_name, participant_key,
+                participant_name, participant_email, participant_role, image_data,
+                status, issued_by_email, issued_at
+              )
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED', ?, ?)
+              ON CONFLICT(stage, participant_key) DO UPDATE SET
+                certificate_id = excluded.certificate_id,
+                team_name = excluded.team_name,
+                participant_name = excluded.participant_name,
+                participant_email = excluded.participant_email,
+                participant_role = excluded.participant_role,
+                image_data = excluded.image_data,
+                status = 'PUBLISHED',
+                issued_by_email = excluded.issued_by_email,
+                issued_at = excluded.issued_at`,
+        args: [
+          { type: 'text' as const, value: String(item.certificateId || '') },
+          { type: 'text' as const, value: stage },
+          { type: 'text' as const, value: String(item.teamId || '') },
+          { type: 'text' as const, value: String(item.teamName || '') },
+          { type: 'text' as const, value: String(item.participantKey || '') },
+          { type: 'text' as const, value: String(item.participantName || '') },
+          { type: 'text' as const, value: String(item.participantEmail || '') },
+          { type: 'text' as const, value: String(item.participantRole || 'Member') },
+          { type: 'text' as const, value: String(item.imageData || '') },
+          { type: 'text' as const, value: actor.email },
+          { type: 'text' as const, value: now },
+        ],
+      }));
+
+      await dbExecute(statements);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'PUBLISH_CERTIFICATES',
+        target: stage,
+        details: `Generated and published ${items.length} ${stage} certificate(s).`,
+      });
+
+      sendJson(res, 200, { ok: true, count: items.length, issuedAt: now });
+      return;
+    }
+
+    // Student Dashboard: Get published certificates for the signed-in team only
+    if (req.method === 'GET' && pathname === '/api/team/certificates') {
+      const actor = await authenticateRequest(req);
+      if (!actor || actor.role !== 'TEAM_LEADER' || !actor.teamId) {
+        sendJson(res, 403, { error: 'Forbidden: Student Team Leader access required.' });
+        return;
+      }
+
+      const resDb = await dbExecute([
+        {
+          sql: `SELECT certificate_id, stage, team_id, team_name, participant_key,
+                       participant_name, participant_email, participant_role, image_data, issued_at
+                FROM certificates
+                WHERE team_id = ? AND status = 'PUBLISHED'
+                ORDER BY issued_at DESC, id DESC`,
+          args: [{ type: 'text', value: actor.teamId }],
+        },
+      ]);
+
+      const certificates = mapRows(resDb[0]).map((r) => ({
+        certificateId: String(r.certificate_id),
+        stage: String(r.stage) as 'PRE_FINAL' | 'FINAL',
+        teamId: String(r.team_id),
+        teamName: String(r.team_name),
+        participantKey: String(r.participant_key),
+        participantName: String(r.participant_name),
+        participantEmail: String(r.participant_email ?? ''),
+        participantRole: String(r.participant_role ?? 'Member'),
+        imageData: String(r.image_data),
+        issuedAt: String(r.issued_at),
+      }));
+
+      sendJson(res, 200, { certificates });
       return;
     }
 
