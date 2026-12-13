@@ -65,8 +65,11 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
         })),
       ]);
       setData(details);
+      const normalizedRole = String(me?.role || '').trim().toUpperCase();
       setCanMarkAttendance(
-        Boolean(me && (me.role === 'DEVELOPER' || me.role === 'CO-ORDINATOR'))
+        normalizedRole === 'DEVELOPER' ||
+          normalizedRole === 'CO-ORDINATOR' ||
+          normalizedRole === 'OPERATOR'
       );
       if (attSettings.found && attSettings.content?.status) {
         setAttendanceWindow(attSettings.content.status);

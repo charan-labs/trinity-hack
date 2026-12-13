@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 
 interface CustomSelectOption {
@@ -32,10 +33,11 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const selectedOption = options.find((o) => o.value === value) ?? options[0];
 
-  const updateMenuPosition = () => {
+  const updateMenuPosition = useCallback(() => {
     const btn = buttonRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
@@ -51,9 +53,9 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         ? { bottom: `${window.innerHeight - rect.top + 4}px` }
         : { top: `${rect.bottom + 4}px` }),
     });
-  };
+  }, [options.length, openUpward]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     updateMenuPosition();
     const onScrollOrResize = () => updateMenuPosition();
@@ -63,11 +65,14 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
     };
-  }, [open, options.length, openUpward]);
+  }, [open, updateMenuPosition]);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inContainer = containerRef.current?.contains(target);
+      const inMenu = menuRef.current?.contains(target);
+      if (!inContainer && !inMenu) {
         setOpen(false);
         setActiveIndex(-1);
       }
@@ -133,41 +138,44 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          style={menuStyle}
-          className="z-[9999] rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-xl py-1 max-h-64 overflow-y-auto no-scrollbar"
-        >
-          {options.map((opt, idx) => {
-            const isSelected = opt.value === value;
-            const isActive = activeIndex === idx;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  onChange(opt.value);
-                  setOpen(false);
-                  setActiveIndex(-1);
-                }}
-                onMouseEnter={() => setActiveIndex(idx)}
-                className={`w-full px-3.5 py-2 text-left text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                  isActive || isSelected
-                    ? 'bg-[#FCEEE9] text-[#171412] font-semibold'
-                    : 'text-[#171412] hover:bg-[#FAF7F2]'
-                }`}
-              >
-                <span>{opt.label}</span>
-                {isSelected && <Check className="w-3.5 h-3.5 text-[#2A6F5B] shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={menuStyle}
+            className="z-[9999] rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-xl py-1 max-h-64 overflow-y-auto no-scrollbar"
+          >
+            {options.map((opt, idx) => {
+              const isSelected = opt.value === value;
+              const isActive = activeIndex === idx;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    onChange(opt.value);
+                    setOpen(false);
+                    setActiveIndex(-1);
+                  }}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  className={`w-full px-3.5 py-2 text-left text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    isActive || isSelected
+                      ? 'bg-[#FCEEE9] text-[#171412] font-semibold'
+                      : 'text-[#171412] hover:bg-[#FAF7F2]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {isSelected && <Check className="w-3.5 h-3.5 text-[#2A6F5B] shrink-0" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
