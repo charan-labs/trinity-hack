@@ -6,7 +6,6 @@ import {
   Download,
   Edit3,
   ExternalLink,
-  Eye,
   FileText,
   FileUp,
   Loader2,
@@ -25,6 +24,7 @@ import {
   addTeamMember,
   AuthUser,
   deleteTeamMember,
+  downloadCertificatePptx,
   fetchPublicProblemStatements,
   fetchRegistrationOptions,
   fetchSubmissionPdfBlob,
@@ -40,7 +40,6 @@ import {
   TeamMemberRecord,
   updateTeamMember,
 } from '../lib/api';
-import { downloadCertificateAsPdf, downloadDataUrl } from '../lib/certificateGenerator';
 
 type StudentTab = 'team' | 'submission' | 'certificates';
 
@@ -93,7 +92,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [savingSubmission, setSavingSubmission] = useState(false);
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
   const [certificates, setCertificates] = useState<PublishedCertificateRecord[]>([]);
-  const [viewingCertificate, setViewingCertificate] = useState<PublishedCertificateRecord | null>(null);
 
   const loadStudentData = useCallback(async () => {
     setLoading(true);
@@ -1264,34 +1262,19 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE9DE]">
                           <button
                             type="button"
-                            onClick={() => setViewingCertificate(cert)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            View
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              downloadDataUrl(cert.imageData, `${cert.certificateId}.png`)
-                            }
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] cursor-pointer"
+                            onClick={() => {
+                              void downloadCertificatePptx(cert.certificateId).catch((err) =>
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to download certificate PPTX.'
+                                )
+                              );
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
-                            PNG
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void downloadCertificateAsPdf(
-                                cert.imageData,
-                                `${cert.certificateId}.pdf`
-                              )
-                            }
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            PDF
+                            Download PPTX
                           </button>
                         </div>
                       </div>
@@ -1299,69 +1282,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   </div>
                 )}
               </div>
-
-              {viewingCertificate && (
-                <div
-                  className="fixed inset-0 z-50 bg-[#171412]/65 backdrop-blur-xs flex items-center justify-center p-4"
-                  onClick={() => setViewingCertificate(null)}
-                >
-                  <div
-                    className="w-full max-w-4xl paper-card rounded-3xl p-5 space-y-4 shadow-2xl"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <h3 className="font-display font-bold text-base text-[#171412]">
-                          {viewingCertificate.participantName} &mdash;{' '}
-                          <span className="font-mono-code text-[#B83B20]">
-                            {viewingCertificate.certificateId}
-                          </span>
-                        </h3>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadDataUrl(
-                              viewingCertificate.imageData,
-                              `${viewingCertificate.certificateId}.png`
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          PNG
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void downloadCertificateAsPdf(
-                              viewingCertificate.imageData,
-                              `${viewingCertificate.certificateId}.pdf`
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          PDF
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewingCertificate(null)}
-                          className="p-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <img
-                      src={viewingCertificate.imageData}
-                      alt={viewingCertificate.certificateId}
-                      className="w-full rounded-2xl border border-[#E4DDD0]"
-                    />
-                  </div>
-                </div>
-              )}
             </>
           )}
         </div>

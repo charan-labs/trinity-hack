@@ -10,6 +10,7 @@ import {
   recordAuditLog,
 } from './db.js';
 import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth.js';
+import { editPptxPlaceholders } from './pptxEditor.js';
 import { seedProtectedDeveloper } from './seed.js';
 import {
   RATE_LIMIT_CONFIG,
@@ -3869,6 +3870,87 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }));
 
       sendJson(res, 200, { certificates });
+      return;
+    }
+
+    // Download personalized certificate as edited PPTX (preserving template design & layout)
+    if (req.method === 'GET' && pathname === '/api/certificates/download-pptx') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+
+      const certificateId = String(url.searchParams.get('certificateId') || '').trim();
+      if (!certificateId) {
+        sendJson(res, 400, { error: 'certificateId is required.' });
+        return;
+      }
+
+      const certRes = await dbExecute([
+        {
+          sql: `SELECT certificate_id, stage, team_id, participant_name, status
+                FROM certificates
+                WHERE certificate_id = ?
+                LIMIT 1`,
+          args: [{ type: 'text', value: certificateId }],
+        },
+      ]);
+      const certRow = mapRows(certRes[0])[0];
+      if (!certRow) {
+        sendJson(res, 404, { error: 'Certificate not found.' });
+        return;
+      }
+
+      const isAdmin = isAdminOrDev(actor.role) || actor.role === 'SPOC';
+      const isOwningTeam =
+        actor.role === 'TEAM_LEADER' &&
+        actor.teamId &&
+        String(certRow.team_id) === actor.teamId &&
+        String(certRow.status) === 'PUBLISHED';
+
+      if (!isAdmin && !isOwningTeam) {
+        sendJson(res, 403, { error: 'Forbidden: You do not have access to this certificate.' });
+        return;
+      }
+
+      const stage = String(certRow.stage);
+      const tplRes = await dbExecute([
+        {
+          sql: `SELECT file_data, file_name
+                FROM certificate_templates
+                WHERE stage = ?
+                LIMIT 1`,
+          args: [{ type: 'text', value: stage }],
+        },
+      ]);
+      const tplRow = mapRows(tplRes[0])[0];
+      if (!tplRow || !tplRow.file_data) {
+        sendJson(res, 404, {
+          error: `No PPTX template uploaded for ${stage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'}.`,
+        });
+        return;
+      }
+
+      const rawBase64 = String(tplRow.file_data).replace(/^data:[^;]+;base64,/, '');
+      const tplBuffer = Buffer.from(rawBase64, 'base64');
+      const editedBuffer = editPptxPlaceholders(
+        tplBuffer,
+        String(certRow.participant_name).toUpperCase(),
+        String(certRow.certificate_id)
+      );
+
+      const safeFilename = sanitizeDownloadFilename(
+        `${String(certRow.certificate_id)}.pptx`,
+        'certificate.pptx'
+      );
+      res.writeHead(200, {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'Content-Disposition': `attachment; filename="${safeFilename}"`,
+        'Content-Length': String(editedBuffer.length),
+      });
+      res.end(editedBuffer);
       return;
     }
 

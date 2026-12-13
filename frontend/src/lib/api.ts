@@ -713,6 +713,33 @@ export async function fetchTeamCertificates(): Promise<PublishedCertificateRecor
   return Array.isArray(res.certificates) ? res.certificates : [];
 }
 
+export async function downloadCertificatePptx(certificateId: string): Promise<void> {
+  const token = getAuthToken();
+  const headers = new Headers();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(
+    apiUrl(`/api/certificates/download-pptx?certificateId=${encodeURIComponent(certificateId)}`),
+    { headers }
+  );
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error(
+      (payload as { error?: string }).error || `Failed to download PPTX (${res.status})`
+    );
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = `${certificateId}.pptx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(objectUrl);
+}
+
 export async function updateTeamAttendance(
   teamId: string,
   payload: {

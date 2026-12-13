@@ -44,12 +44,6 @@ import { CustomDatePicker } from './CustomDatePicker';
 import { CustomSelect } from './CustomSelect';
 import { StudentDashboard } from './StudentDashboard';
 import {
-  downloadCertificateAsPdf,
-  downloadDataUrl,
-  preparePptxTemplate,
-  renderCertificateFromTemplate,
-} from '../lib/certificateGenerator';
-import {
   AcademicOption,
   allocateCertificateIds,
   apiUrl,
@@ -73,7 +67,7 @@ import {
   deleteOfficialIdeaPpt,
   deleteProblemStatement,
   deleteRegistrationOption,
-  downloadCertificateTemplateData,
+  downloadCertificatePptx,
   EligibleCertificateParticipant,
   fetchAdminProblemStatements,
   fetchAdminInquiries,
@@ -603,13 +597,6 @@ export const DashboardPage: React.FC = () => {
   const [certSearch, setCertSearch] = useState('');
   const [selectedCertKeys, setSelectedCertKeys] = useState<string[]>([]);
   const [generatingCerts, setGeneratingCerts] = useState(false);
-  const [certPreviewMap, setCertPreviewMap] = useState<Record<string, string>>({});
-  const [activeCertPreview, setActiveCertPreview] = useState<{
-    participantName: string;
-    certificateId: string;
-    stage: CertificateStage;
-    imageData: string;
-  } | null>(null);
 
   const loadCertificateManagement = useCallback(async (stage: CertificateStage) => {
     setLoadingCertParticipants(true);
@@ -712,47 +699,18 @@ export const DashboardPage: React.FC = () => {
     setError(null);
     setActionMsg(null);
     try {
-      const [tplData, allocations] = await Promise.all([
-        downloadCertificateTemplateData(certStage),
-        allocateCertificateIds(certStage, selectedCertKeys),
-      ]);
+      const allocations = await allocateCertificateIds(certStage, selectedCertKeys);
+      const publishedItems = allocations.map((alloc) => ({
+        ...alloc,
+        imageData: '',
+      }));
 
-      const preparedTemplate = await preparePptxTemplate(tplData.fileData);
-      const renderedItems: Array<{
-        certificateId: string;
-        teamId: string;
-        teamName: string;
-        participantKey: string;
-        participantName: string;
-        participantEmail: string;
-        participantRole: string;
-        imageData: string;
-      }> = [];
-
-      const newPreviewEntries: Record<string, string> = {};
-      for (const alloc of allocations) {
-        const certDataUrl = await renderCertificateFromTemplate(preparedTemplate, {
-          participantName: alloc.participantName,
-          participantRole: alloc.participantRole,
-          teamName: alloc.teamName,
-          teamId: alloc.teamId,
-          certificateId: alloc.certificateId,
-          stage: certStage,
-        });
-        renderedItems.push({
-          ...alloc,
-          imageData: certDataUrl,
-        });
-        newPreviewEntries[`${certStage}:${alloc.participantKey}`] = certDataUrl;
-      }
-
-      await publishCertificates(certStage, renderedItems);
-      setCertPreviewMap((prev) => ({ ...prev, ...newPreviewEntries }));
+      await publishCertificates(certStage, publishedItems);
       setSelectedCertKeys([]);
       setActionMsg(
-        `Generated and published ${renderedItems.length} ${
+        `Generated and published ${publishedItems.length} ${
           certStage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'
-        } certificate(s) to student dashboards.`
+        } PPTX certificate(s) to student dashboards.`
       );
       await loadCertificateManagement(certStage);
     } catch (err) {
@@ -3923,14 +3881,12 @@ export const DashboardPage: React.FC = () => {
                           <th className="py-3.5 px-4">Team Name</th>
                           <th className="py-3.5 px-4 w-28">Status</th>
                           <th className="py-3.5 px-4 w-44">Certificate ID</th>
-                          <th className="py-3.5 px-4 w-32 text-right">Preview</th>
+                          <th className="py-3.5 px-4 w-36 text-right">PPTX File</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EFE9DE] text-sm">
                         {filteredCertParticipants.map((p) => {
                           const isChecked = selectedCertKeys.includes(p.participantKey);
-                          const localPreview =
-                            certPreviewMap[`${certStage}:${p.participantKey}`];
                           return (
                             <tr
                               key={p.participantKey}
@@ -3984,26 +3940,23 @@ export const DashboardPage: React.FC = () => {
                                 )}
                               </td>
                               <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                {localPreview ? (
+                                {p.hasCertificate ? (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      setActiveCertPreview({
-                                        participantName: p.participantName,
-                                        certificateId: p.certificateId,
-                                        stage: certStage,
-                                        imageData: localPreview,
-                                      })
-                                    }
+                                    onClick={() => {
+                                      void downloadCertificatePptx(p.certificateId).catch((err) =>
+                                        setError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Unable to download PPTX certificate.'
+                                        )
+                                      );
+                                    }}
                                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
                                   >
-                                    <Eye className="w-3 h-3" />
-                                    View
+                                    <Download className="w-3 h-3" />
+                                    Download PPTX
                                   </button>
-                                ) : p.hasCertificate ? (
-                                  <span className="text-[11px] font-semibold text-[#215747]">
-                                    Published
-                                  </span>
                                 ) : (
                                   <span className="text-[11px] text-[#8C8275]">—</span>
                                 )}
@@ -4013,70 +3966,6 @@ export const DashboardPage: React.FC = () => {
                         })}
                       </tbody>
                     </table>
-                  </div>
-                </div>
-              )}
-
-              {/* Admin Certificate Preview Modal */}
-              {activeCertPreview && (
-                <div
-                  className="fixed inset-0 z-50 bg-[#171412]/65 backdrop-blur-xs flex items-center justify-center p-4"
-                  onClick={() => setActiveCertPreview(null)}
-                >
-                  <div
-                    className="w-full max-w-4xl paper-card rounded-3xl p-5 space-y-4 shadow-2xl"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <h3 className="font-display font-bold text-base text-[#171412]">
-                          {activeCertPreview.participantName} &mdash;{' '}
-                          <span className="font-mono-code text-[#B83B20]">
-                            {activeCertPreview.certificateId}
-                          </span>
-                        </h3>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadDataUrl(
-                              activeCertPreview.imageData,
-                              `${activeCertPreview.certificateId}.png`
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          PNG
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void downloadCertificateAsPdf(
-                              activeCertPreview.imageData,
-                              `${activeCertPreview.certificateId}.pdf`
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          PDF
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveCertPreview(null)}
-                          className="p-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <img
-                      src={activeCertPreview.imageData}
-                      alt={activeCertPreview.certificateId}
-                      className="w-full rounded-2xl border border-[#E4DDD0]"
-                    />
                   </div>
                 </div>
               )}
