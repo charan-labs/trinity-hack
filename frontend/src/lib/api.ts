@@ -544,6 +544,19 @@ export async function fetchTeamDetails(teamId: string): Promise<TeamDetailsRespo
   return apiFetch<TeamDetailsResponse>(`/api/teams/${encodeURIComponent(teamId)}/details`);
 }
 
+export interface AttendanceExportRow {
+  teamId: string;
+  individualName: string;
+  individualGmail: string;
+  mode: string;
+  individualAttendanceStatus: 'Present' | 'Absent' | 'Unmarked';
+}
+
+export async function fetchAttendanceExportRows(): Promise<AttendanceExportRow[]> {
+  const res = await apiFetch<{ rows: AttendanceExportRow[] }>('/api/teams/attendance/export');
+  return Array.isArray(res.rows) ? res.rows : [];
+}
+
 export async function updateTeamAttendance(
   teamId: string,
   payload: {

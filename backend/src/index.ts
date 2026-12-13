@@ -432,6 +432,73 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/api/teams/attendance/export') {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in to export attendance.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Only admins or coordinators can export attendance.' });
+        return;
+      }
+
+      const [teamsRes, membersRes] = await dbExecute([
+        `SELECT team_id, team_name, full_name, gmail, participation_mode, team_attendance, leader_attendance
+         FROM registered_teams ORDER BY id ASC`,
+        `SELECT team_id, full_name, email, role_in_team, attendance
+         FROM team_members ORDER BY team_id ASC, id ASC`,
+      ]);
+
+      const formatAtt = (raw: unknown): 'Present' | 'Absent' | 'Unmarked' => {
+        const s = String(raw || 'UNMARKED').toUpperCase();
+        if (s === 'PRESENT') return 'Present';
+        if (s === 'ABSENT') return 'Absent';
+        return 'Unmarked';
+      };
+
+      const membersByTeam = new Map<string, Array<Record<string, string | number | null>>>();
+      for (const m of mapRows(membersRes)) {
+        const tid = String(m.team_id);
+        const list = membersByTeam.get(tid) || [];
+        list.push(m);
+        membersByTeam.set(tid, list);
+      }
+
+      const rows: Array<{
+        teamId: string;
+        individualName: string;
+        individualGmail: string;
+        mode: string;
+        individualAttendanceStatus: 'Present' | 'Absent' | 'Unmarked';
+      }> = [];
+
+      for (const t of mapRows(teamsRes)) {
+        const tid = String(t.team_id);
+        const mode = String(t.participation_mode || 'Offline');
+        rows.push({
+          teamId: tid,
+          individualName: String(t.full_name || ''),
+          individualGmail: String(t.gmail || ''),
+          mode,
+          individualAttendanceStatus: formatAtt(t.leader_attendance),
+        });
+
+        for (const m of membersByTeam.get(tid) || []) {
+          rows.push({
+            teamId: tid,
+            individualName: String(m.full_name || ''),
+            individualGmail: String(m.email || ''),
+            mode,
+            individualAttendanceStatus: formatAtt(m.attendance),
+          });
+        }
+      }
+
+      sendJson(res, 200, { rows });
+      return;
+    }
+
     if (req.method === 'POST' && pathname === '/api/teams') {
       const regStateRes = await dbExecute([
         {

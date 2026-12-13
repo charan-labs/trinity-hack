@@ -63,6 +63,7 @@ import {
   fetchAdminProblemStatements,
   fetchAdminInquiries,
   fetchAdminUsers,
+  fetchAttendanceExportRows,
   fetchAuditLogs,
   fetchCurrentUser,
   fetchNextProblemStatementId,
@@ -522,6 +523,85 @@ export const DashboardPage: React.FC = () => {
   const [attendanceFilter, setAttendanceFilter] = useState<'ALL' | 'PRESENT' | 'ABSENT' | 'UNMARKED'>('ALL');
   const [attendanceSearch, setAttendanceSearch] = useState('');
   const [attendanceModeFilter, setAttendanceModeFilter] = useState<'All' | 'Offline' | 'Online'>('All');
+  const [exportingAttendance, setExportingAttendance] = useState(false);
+
+  const handleExportAttendanceExcel = async () => {
+    setExportingAttendance(true);
+    setError(null);
+    setActionMsg(null);
+    try {
+      let rows: Array<{
+        teamId: string;
+        individualName: string;
+        individualGmail: string;
+        mode: string;
+        individualAttendanceStatus: 'Present' | 'Absent' | 'Unmarked';
+      }> = [];
+
+      try {
+        rows = await fetchAttendanceExportRows();
+      } catch {
+        const formatAtt = (raw?: string): 'Present' | 'Absent' | 'Unmarked' => {
+          if (raw === 'PRESENT') return 'Present';
+          if (raw === 'ABSENT') return 'Absent';
+          return 'Unmarked';
+        };
+        const detailsList = await Promise.all(
+          teams.map((t) => fetchTeamDetails(t.teamId).catch(() => null))
+        );
+        for (const d of detailsList) {
+          if (!d) continue;
+          const mode = d.team.participationMode || 'Offline';
+          rows.push({
+            teamId: d.team.teamId,
+            individualName: d.team.fullName,
+            individualGmail: d.team.gmail,
+            mode,
+            individualAttendanceStatus: formatAtt(d.team.leaderAttendance),
+          });
+          for (const m of d.members) {
+            rows.push({
+              teamId: d.team.teamId,
+              individualName: m.fullName,
+              individualGmail: m.email || '',
+              mode,
+              individualAttendanceStatus: formatAtt(m.attendance),
+            });
+          }
+        }
+      }
+
+      if (rows.length === 0) {
+        setError('No team attendance records available to export.');
+        return;
+      }
+
+      const sheetData = rows.map((r) => ({
+        'Team ID': r.teamId,
+        'Individual Name': r.individualName,
+        'Individual Gmail': r.individualGmail,
+        Mode: r.mode,
+        'Individual Attendance Status': r.individualAttendanceStatus,
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(sheetData);
+      ws['!cols'] = [
+        { wch: 16 },
+        { wch: 28 },
+        { wch: 32 },
+        { wch: 12 },
+        { wch: 28 },
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Attendance Records');
+      XLSX.writeFile(wb, 'trinity-hack-2026-attendance.xlsx');
+      setActionMsg(`Exported ${rows.length} attendance record(s) into one sheet.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to export attendance.');
+    } finally {
+      setExportingAttendance(false);
+    }
+  };
 
   const attendanceStats = useMemo(() => {
     const present = teams.filter((t) => t.teamAttendance === 'PRESENT').length;
@@ -2300,6 +2380,18 @@ export const DashboardPage: React.FC = () => {
                       </button>
                     ))}
                   </div>
+
+                  {canViewExtendedModules && (
+                    <button
+                      type="button"
+                      disabled={exportingAttendance || teams.length === 0}
+                      onClick={() => void handleExportAttendanceExcel()}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-xs font-semibold text-[#171412] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#2A6F5B]" />
+                      {exportingAttendance ? 'Exporting...' : 'Export Excel'}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -2552,6 +2644,18 @@ export const DashboardPage: React.FC = () => {
                       </button>
                     ))}
                   </div>
+
+                  {canViewExtendedModules && (
+                    <button
+                      type="button"
+                      disabled={exportingAttendance || teams.length === 0}
+                      onClick={() => void handleExportAttendanceExcel()}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-xs font-semibold text-[#171412] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#2A6F5B]" />
+                      {exportingAttendance ? 'Exporting...' : 'Export Excel'}
+                    </button>
+                  )}
                 </div>
               </div>
 
