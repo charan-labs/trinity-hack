@@ -3915,13 +3915,14 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       const stage = String(certRow.stage);
+      const tplKey = stage === 'FINAL' ? 'CERT_TEMPLATE_FINAL' : 'CERT_TEMPLATE_PRE_FINAL';
       const tplRes = await dbExecute([
         {
           sql: `SELECT file_data, filename
-                FROM certificate_templates
-                WHERE stage = ?
+                FROM official_templates
+                WHERE key = ?
                 LIMIT 1`,
-          args: [{ type: 'text', value: stage }],
+          args: [{ type: 'text', value: tplKey }],
         },
       ]);
       const tplRow = mapRows(tplRes[0])[0];
