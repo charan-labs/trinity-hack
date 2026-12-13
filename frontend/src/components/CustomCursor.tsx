@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface Ripple {
   id: number;
@@ -91,9 +92,10 @@ export const CustomCursor: React.FC = () => {
 
   if (!enabled) return null;
 
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 pointer-events-none z-9999 transition-opacity duration-150 ${
+      style={{ zIndex: 2147483647 }}
+      className={`fixed inset-0 pointer-events-none transition-opacity duration-150 ${
         visible ? 'opacity-100' : 'opacity-0'
       }`}
       aria-hidden="true"
@@ -142,6 +144,7 @@ export const CustomCursor: React.FC = () => {
           }}
         />
       ))}
-    </div>
+    </div>,
+    document.body
   );
 };
