@@ -5756,29 +5756,28 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
 
                 <form onSubmit={handleGenerateUtmUrl} className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div className="space-y-1.5">
-                    <label className="font-mono-code text-[10px] uppercase tracking-wider text-[#635B52]">
-                      Target Page
-                    </label>
-                    <select
+                    <CustomSelect
+                      label="TARGET PAGE"
                       value={utmTargetPage}
-                      onChange={(e) => setUtmTargetPage(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-medium text-[#171412]"
-                    >
-                      <option value="home">Home (#home)</option>
-                      <option value="process-flow">About (#process-flow)</option>
-                      <option value="themes">Hackathon Themes (#themes)</option>
-                      <option value="guidelines">Guidelines (#guidelines)</option>
-                      <option value="guidelines-institutes">Institute Guidelines (#guidelines-institutes)</option>
-                      <option value="guidelines-ppt">Idea PPT (#guidelines-ppt)</option>
-                      <option value="problems">Problem Statement (#problems)</option>
-                      <option value="implementation">Roadmap (#implementation)</option>
-                      <option value="faqs">FAQs (#faqs)</option>
-                      <option value="contact">Contact (#contact)</option>
-                      <option value="spoc">Know Your SPOC (#spoc)</option>
-                      <option value="team">Team (#team)</option>
-                      <option value="register">Registration (#register)</option>
-                      <option value="login">Login (#login)</option>
-                    </select>
+                      onChange={setUtmTargetPage}
+                      ariaLabel="Target Page"
+                      options={[
+                        { value: 'home', label: 'Home (#home)' },
+                        { value: 'process-flow', label: 'About (#process-flow)' },
+                        { value: 'themes', label: 'Hackathon Themes (#themes)' },
+                        { value: 'guidelines', label: 'Guidelines (#guidelines)' },
+                        { value: 'guidelines-institutes', label: 'Institute Guidelines (#guidelines-institutes)' },
+                        { value: 'guidelines-ppt', label: 'Idea PPT (#guidelines-ppt)' },
+                        { value: 'problems', label: 'Problem Statement (#problems)' },
+                        { value: 'implementation', label: 'Roadmap (#implementation)' },
+                        { value: 'faqs', label: 'FAQs (#faqs)' },
+                        { value: 'contact', label: 'Contact (#contact)' },
+                        { value: 'spoc', label: 'Know Your SPOC (#spoc)' },
+                        { value: 'team', label: 'Team (#team)' },
+                        { value: 'register', label: 'Registration (#register)' },
+                        { value: 'login', label: 'Login (#login)' },
+                      ]}
+                    />
                   </div>
 
                   <div className="space-y-1.5">

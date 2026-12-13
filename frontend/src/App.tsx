@@ -21,6 +21,8 @@ import { Footer } from './components/Footer';
 import { ScrollToTopButton } from './components/ScrollToTopButton';
 import { trackEncryptedUtmUrl } from './lib/api';
 
+const inFlightUtmTokens = new Set<string>();
+
 const VALID_PAGES = new Set([
   'home',
   'process-flow',
@@ -120,11 +122,13 @@ export const App: React.FC = () => {
     const encToken = (params.get('utm_enc') || params.get('t') || '').trim();
     if (!encToken) return;
     if (sessionStorage.getItem('th_utm_tracked') === encToken) return;
+    if (inFlightUtmTokens.has(encToken)) return;
 
-    sessionStorage.setItem('th_utm_tracked', encToken);
+    inFlightUtmTokens.add(encToken);
     void trackEncryptedUtmUrl(encToken)
       .then((res) => {
         if (!res.valid) return;
+        sessionStorage.setItem('th_utm_tracked', encToken);
         sessionStorage.setItem('th_utm_attribution', JSON.stringify(res.utm));
         const rawTarget = (res.targetPage || 'home').replace(/^#\/?/, '').trim().toLowerCase();
         const mappedTarget = rawTarget === 'about' ? 'process-flow' : rawTarget;
@@ -134,6 +138,9 @@ export const App: React.FC = () => {
       })
       .catch(() => {
         // Ignore invalid/expired encrypted UTM tokens without blocking navigation
+      })
+      .finally(() => {
+        inFlightUtmTokens.delete(encToken);
       });
   }, []);
 

@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  crypto
+    .createHash('sha256')
+    .update(process.env.TURSO_TOKEN || process.env.TURSO_URL || 'trinity-hack-2026-secret')
+    .digest('hex');
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
 export interface SessionClaims {

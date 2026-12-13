@@ -3546,7 +3546,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
 
-      const referrer = optionalString(body.referrer, 'Referrer', { max: 500 }) || '';
+      const referrer =
+        typeof body.referrer === 'string' ? body.referrer.trim().slice(0, 500) : '';
       const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
       const ipHash = crypto
         .createHash('sha256')
