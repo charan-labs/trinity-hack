@@ -3,6 +3,7 @@ import {
   Activity,
   Archive,
   ArrowLeft,
+  ArrowRight,
   Award,
   CheckCircle2,
   ChevronLeft,
@@ -28,6 +29,7 @@ import {
   Search,
   Send,
   Shield,
+  ShieldAlert,
   Trash2,
   Upload,
   UserCheck,
@@ -97,6 +99,7 @@ import {
   updateTeamShortlist,
   uploadOfficialGuidelines,
   uploadOfficialIdeaPpt,
+  verifyDashboardUrlToken,
 } from '../lib/api';
 
 type DashboardTab =
@@ -160,11 +163,16 @@ const EMPTY_PS_FORM: ProblemStatementInput = {
   status: 'DRAFT',
 };
 
-export const DashboardPage: React.FC = () => {
+interface DashboardPageProps {
+  urlDashboardToken?: string;
+}
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken = '' }) => {
   const workspaceContentRef = useRef<HTMLDivElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [dashboardUrlError, setDashboardUrlError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>(() => {
     const returnTab = sessionStorage.getItem('dashboard_return_tab');
     if (returnTab === 'attendance') {
@@ -467,6 +475,7 @@ export const DashboardPage: React.FC = () => {
   const loadAll = useCallback(async () => {
     setLoadingTeams(true);
     setError(null);
+    setDashboardUrlError(null);
     try {
       const me = await fetchCurrentUser();
       setCurrentUser(me);
@@ -475,6 +484,21 @@ export const DashboardPage: React.FC = () => {
         setAdminUsers([]);
         setAuditLogs([]);
         return;
+      }
+
+      if (urlDashboardToken) {
+        const isUrlValid = await verifyDashboardUrlToken(urlDashboardToken);
+        if (!isUrlValid) {
+          setDashboardUrlError(
+            'Access Denied: This encrypted dashboard URL is invalid or belongs to another user account.'
+          );
+          setTeams([]);
+          setAdminUsers([]);
+          setAuditLogs([]);
+          return;
+        }
+      } else if (me.dashboardToken) {
+        window.history.replaceState(null, '', `#dashboard/${me.dashboardToken}`);
       }
 
       if (me.role === 'TEAM_LEADER') {
@@ -518,7 +542,7 @@ export const DashboardPage: React.FC = () => {
     } finally {
       setLoadingTeams(false);
     }
-  }, []);
+  }, [urlDashboardToken]);
 
   useEffect(() => {
     void loadAll();
@@ -1688,6 +1712,44 @@ export const DashboardPage: React.FC = () => {
               <ArrowLeft className="w-4 h-4" />
               Back to Home
             </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (dashboardUrlError) {
+    return (
+      <div className="min-h-[82vh] bg-[#F9F6F0] flex items-center justify-center px-4">
+        <div className="paper-card rounded-3xl p-8 max-w-md w-full text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6 text-[#B83B20]" />
+          </div>
+          <h2 className="font-display font-bold text-xl text-[#171412]">
+            Unauthorized Dashboard URL
+          </h2>
+          <p className="text-xs text-[#635B52] leading-relaxed">{dashboardUrlError}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            {currentUser?.dashboardToken && (
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.hash = `#dashboard/${currentUser.dashboardToken}`;
+                }}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
+              >
+                <ArrowRight className="w-4 h-4" />
+                Open Your Dashboard
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-[#171412] text-xs font-semibold cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign Out
+            </button>
           </div>
         </div>
       </div>

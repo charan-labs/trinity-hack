@@ -21,7 +21,7 @@ export const LoginPage: React.FC = () => {
   useEffect(() => {
     void fetchCurrentUser().then((u) => {
       if (u) {
-        window.location.hash = '#dashboard';
+        window.location.hash = u.dashboardToken ? `#dashboard/${u.dashboardToken}` : '#dashboard';
       }
     });
   }, []);
@@ -33,9 +33,11 @@ export const LoginPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await loginTeamLeader(gmail.trim(), teamPassword);
+      const res = await loginTeamLeader(gmail.trim(), teamPassword);
       setTeamPassword('');
-      window.location.hash = '#dashboard';
+      window.location.hash = res.user.dashboardToken
+        ? `#dashboard/${res.user.dashboardToken}`
+        : '#dashboard';
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Team Leader login failed.');
     } finally {
@@ -50,9 +52,11 @@ export const LoginPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await loginWithBackend(email.trim(), password);
+      const res = await loginWithBackend(email.trim(), password);
       setPassword('');
-      window.location.hash = '#dashboard';
+      window.location.hash = res.user.dashboardToken
+        ? `#dashboard/${res.user.dashboardToken}`
+        : '#dashboard';
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed.');
     } finally {

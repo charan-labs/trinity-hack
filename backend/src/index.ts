@@ -9,7 +9,15 @@ import {
   peekNextProblemStatementId,
   recordAuditLog,
 } from './db.js';
-import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from './auth.js';
+import {
+  encryptDashboardToken,
+  generateUserSalt,
+  hashPassword,
+  signSessionToken,
+  verifyDashboardToken,
+  verifyPassword,
+  verifySessionToken,
+} from './auth.js';
 import { seedProtectedDeveloper } from './seed.js';
 import {
   RATE_LIMIT_CONFIG,
@@ -189,6 +197,27 @@ interface AuthenticatedUser {
   createdAt: string;
   teamId?: string;
   teamName?: string;
+  dashboardToken: string;
+}
+
+async function resolveUserDashboardSalt(
+  table: 'users' | 'registered_teams',
+  id: number,
+  existingSalt: unknown
+): Promise<string> {
+  const clean = String(existingSalt || '').trim();
+  if (clean) return clean;
+  const fresh = generateUserSalt();
+  await dbExecute([
+    {
+      sql: `UPDATE ${table} SET dashboard_salt = ? WHERE id = ?`,
+      args: [
+        { type: 'text', value: fresh },
+        { type: 'integer', value: String(id) },
+      ],
+    },
+  ]);
+  return fresh;
 }
 
 function sendJson(
@@ -246,14 +275,25 @@ async function authenticateRequest(req: IncomingMessage): Promise<AuthenticatedU
   if (claims.role === 'TEAM_LEADER' && claims.sub) {
     const teamRes = await dbExecute([
       {
-        sql: 'SELECT id, team_id, team_name, full_name, gmail, created_at FROM registered_teams WHERE id = ?',
+        sql: 'SELECT id, team_id, team_name, full_name, gmail, dashboard_salt, created_at FROM registered_teams WHERE id = ?',
         args: [{ type: 'integer', value: String(claims.sub) }],
       },
     ]);
     const team = mapRows(teamRes[0])[0];
     if (!team) return null;
+    const teamIdNum = Number(team.id);
+    const teamSalt = await resolveUserDashboardSalt('registered_teams', teamIdNum, team.dashboard_salt);
+    const dashboardToken = encryptDashboardToken(
+      {
+        sub: teamIdNum,
+        role: 'TEAM_LEADER',
+        email: String(team.gmail),
+        teamId: String(team.team_id),
+      },
+      teamSalt
+    );
     return {
-      id: Number(team.id),
+      id: teamIdNum,
       name: String(team.full_name),
       email: String(team.gmail),
       role: 'TEAM_LEADER',
@@ -262,6 +302,7 @@ async function authenticateRequest(req: IncomingMessage): Promise<AuthenticatedU
       createdAt: String(team.created_at),
       teamId: String(team.team_id),
       teamName: String(team.team_name),
+      dashboardToken,
     };
   }
 
@@ -269,21 +310,33 @@ async function authenticateRequest(req: IncomingMessage): Promise<AuthenticatedU
 
   const userRes = await dbExecute([
     {
-      sql: 'SELECT id, name, email, role, is_protected, status, created_at FROM users WHERE id = ?',
+      sql: 'SELECT id, name, email, role, is_protected, status, dashboard_salt, created_at FROM users WHERE id = ?',
       args: [{ type: 'integer', value: String(claims.sub) }],
     },
   ]);
   const user = mapRows(userRes[0])[0];
   if (!user || user.status !== 'ACTIVE') return null;
 
+  const userIdNum = Number(user.id);
+  const userSalt = await resolveUserDashboardSalt('users', userIdNum, user.dashboard_salt);
+  const dashboardToken = encryptDashboardToken(
+    {
+      sub: userIdNum,
+      role: String(user.role),
+      email: String(user.email),
+    },
+    userSalt
+  );
+
   return {
-    id: Number(user.id),
+    id: userIdNum,
     name: String(user.name),
     email: String(user.email),
     role: String(user.role),
     isProtected: Number(user.is_protected) === 1,
     status: String(user.status),
     createdAt: String(user.created_at),
+    dashboardToken,
   };
 }
 
@@ -703,8 +756,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
               sql: `INSERT INTO registered_teams (
                       team_id, team_name, full_name, gmail, gender, mobile_number, password_hash,
                       registration_type, college_name, course_type, department_code,
-                      role_designation, organization_name, participation_mode, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                      role_designation, organization_name, participation_mode, dashboard_salt, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               args: [
                 { type: 'text', value: teamId },
                 { type: 'text', value: teamName },
@@ -720,6 +773,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
                 { type: 'text', value: roleDesignation },
                 { type: 'text', value: organizationName },
                 { type: 'text', value: participationMode },
+                { type: 'text', value: generateUserSalt() },
                 { type: 'text', value: now },
               ],
             },
@@ -755,7 +809,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
       const teamRes = await dbExecute([
         {
-          sql: 'SELECT id, team_id, team_name, full_name, gmail, password_hash FROM registered_teams WHERE lower(gmail) = ?',
+          sql: 'SELECT id, team_id, team_name, full_name, gmail, password_hash, dashboard_salt FROM registered_teams WHERE lower(gmail) = ?',
           args: [{ type: 'text', value: gmail }],
         },
       ]);
@@ -791,16 +845,33 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         details: `Team Leader signed in for ${team.team_name}.`,
       });
 
+      const teamIdNum = Number(team.id);
+      const teamSalt = await resolveUserDashboardSalt(
+        'registered_teams',
+        teamIdNum,
+        team.dashboard_salt
+      );
+      const dashboardToken = encryptDashboardToken(
+        {
+          sub: teamIdNum,
+          role: 'TEAM_LEADER',
+          email: String(team.gmail),
+          teamId: String(team.team_id),
+        },
+        teamSalt
+      );
+
       sendJson(res, 200, {
         token,
         user: {
-          id: Number(team.id),
+          id: teamIdNum,
           name: String(team.full_name),
           email: String(team.gmail),
           role: 'TEAM_LEADER',
           isProtected: false,
           teamId: String(team.team_id),
           teamName: String(team.team_name),
+          dashboardToken,
         },
       });
       return;
@@ -824,7 +895,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
       const userRes = await dbExecute([
         {
-          sql: 'SELECT id, name, email, password_hash, role, is_protected, status FROM users WHERE lower(email) = ?',
+          sql: 'SELECT id, name, email, password_hash, role, is_protected, status, dashboard_salt FROM users WHERE lower(email) = ?',
           args: [{ type: 'text', value: email }],
         },
       ]);
@@ -865,14 +936,26 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         details: 'Authenticated via backend RBAC.',
       });
 
+      const userIdNum = Number(user.id);
+      const userSalt = await resolveUserDashboardSalt('users', userIdNum, user.dashboard_salt);
+      const dashboardToken = encryptDashboardToken(
+        {
+          sub: userIdNum,
+          role: String(user.role),
+          email: String(user.email),
+        },
+        userSalt
+      );
+
       sendJson(res, 200, {
         token,
         user: {
-          id: Number(user.id),
+          id: userIdNum,
           name: String(user.name),
           email: String(user.email),
           role: String(user.role),
           isProtected: Number(user.is_protected) === 1,
+          dashboardToken,
         },
       });
       return;
@@ -885,6 +968,58 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
       sendJson(res, 200, { user });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/verify-dashboard-url') {
+      const user = await authenticateRequest(req);
+      if (!user) {
+        sendJson(res, 401, { valid: false, error: 'Unauthorized' });
+        return;
+      }
+      const body = await readBody(req);
+      const urlToken = String(body.token || '').trim();
+      if (!urlToken) {
+        sendJson(res, 403, {
+          valid: false,
+          error: 'Invalid or missing encrypted dashboard URL token.',
+        });
+        return;
+      }
+
+      const saltRes = await dbExecute([
+        user.role === 'TEAM_LEADER'
+          ? {
+              sql: 'SELECT dashboard_salt FROM registered_teams WHERE id = ? LIMIT 1',
+              args: [{ type: 'integer', value: String(user.id) }],
+            }
+          : {
+              sql: 'SELECT dashboard_salt FROM users WHERE id = ? LIMIT 1',
+              args: [{ type: 'integer', value: String(user.id) }],
+            },
+      ]);
+      const userSalt = String(mapRows(saltRes[0])[0]?.dashboard_salt || '');
+      const isValid = verifyDashboardToken(
+        urlToken,
+        {
+          sub: user.id,
+          role: user.role,
+          email: user.email,
+          teamId: user.teamId,
+        },
+        userSalt
+      );
+
+      if (!isValid) {
+        sendJson(res, 403, {
+          valid: false,
+          error:
+            'Access denied: This encrypted dashboard URL does not belong to your account.',
+        });
+        return;
+      }
+
+      sendJson(res, 200, { valid: true });
       return;
     }
 
@@ -1016,8 +1151,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
       await dbExecute([
         {
-          sql: `INSERT INTO users (name, email, password_hash, role, mobile_number, gender, department, is_protected, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?)`,
+          sql: `INSERT INTO users (name, email, password_hash, role, mobile_number, gender, department, is_protected, status, dashboard_salt, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?, ?)`,
           args: [
             { type: 'text', value: name },
             { type: 'text', value: email },
@@ -1026,6 +1161,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
             { type: 'text', value: mobileNumber },
             { type: 'text', value: gender },
             { type: 'text', value: department },
+            { type: 'text', value: generateUserSalt() },
             { type: 'text', value: now },
           ],
         },

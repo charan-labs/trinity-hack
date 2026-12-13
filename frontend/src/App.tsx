@@ -41,7 +41,13 @@ const VALID_PAGES = new Set([
 function getPageFromHash(): string {
   const raw = window.location.hash.replace(/^#\/?/, '').trim();
   const lower = raw.toLowerCase();
-  if (lower.startsWith('team-details/') || lower.startsWith('team-attendance/')) return raw;
+  if (
+    lower.startsWith('dashboard/') ||
+    lower.startsWith('team-details/') ||
+    lower.startsWith('team-attendance/')
+  ) {
+    return raw;
+  }
   if (lower === 'about') return 'process-flow';
   return VALID_PAGES.has(lower) ? lower : 'home';
 }
@@ -53,7 +59,9 @@ export const App: React.FC = () => {
   const navigateTo = useCallback((pageId: string) => {
     const lower = pageId.toLowerCase();
     const next =
-      lower.startsWith('team-details/') || lower.startsWith('team-attendance/')
+      lower.startsWith('dashboard/') ||
+      lower.startsWith('team-details/') ||
+      lower.startsWith('team-attendance/')
         ? pageId
         : VALID_PAGES.has(lower)
         ? lower
@@ -83,7 +91,11 @@ export const App: React.FC = () => {
       const rawTarget = rawHref.replace(/^#\/?/, '').trim();
       const targetId = rawTarget.toLowerCase();
       const resolvedId = targetId === 'about' ? 'process-flow' : targetId;
-      if (targetId.startsWith('team-details/') || targetId.startsWith('team-attendance/')) {
+      if (
+        targetId.startsWith('dashboard/') ||
+        targetId.startsWith('team-details/') ||
+        targetId.startsWith('team-attendance/')
+      ) {
         e.preventDefault();
         navigateTo(rawTarget);
       } else if (VALID_PAGES.has(resolvedId)) {
@@ -103,6 +115,10 @@ export const App: React.FC = () => {
   }, [navigateTo]);
 
   const renderPage = () => {
+    if (activePage.toLowerCase().startsWith('dashboard/')) {
+      const urlDashboardToken = activePage.slice('dashboard/'.length);
+      return <DashboardPage urlDashboardToken={urlDashboardToken} />;
+    }
     if (activePage.toLowerCase().startsWith('team-details/')) {
       const teamId = decodeURIComponent(activePage.slice('team-details/'.length));
       return <TeamDetailsPage teamId={teamId} />;
@@ -152,6 +168,7 @@ export const App: React.FC = () => {
 
   const isDashboard =
     activePage === 'dashboard' ||
+    activePage.toLowerCase().startsWith('dashboard/') ||
     activePage.toLowerCase().startsWith('team-details/') ||
     activePage.toLowerCase().startsWith('team-attendance/');
 

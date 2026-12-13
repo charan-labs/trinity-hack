@@ -58,3 +58,78 @@ export function verifySessionToken(token: string): SessionClaims | null {
     return null;
   }
 }
+
+export function generateUserSalt(): string {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+function deriveUserDashboardKey(userSalt: string): Buffer {
+  return crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(`dashboard-url:${userSalt}`)
+    .digest();
+}
+
+export interface DashboardUrlIdentity {
+  sub: number;
+  role: string;
+  email: string;
+  teamId?: string;
+}
+
+export function encryptDashboardToken(
+  identity: DashboardUrlIdentity,
+  userSalt: string
+): string {
+  if (!userSalt) {
+    throw new Error('User salt is required to encrypt dashboard URL.');
+  }
+  const key = deriveUserDashboardKey(userSalt);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const plaintext = JSON.stringify({
+    sub: identity.sub,
+    role: identity.role,
+    email: identity.email.toLowerCase(),
+    teamId: identity.teamId || '',
+    n: crypto.randomBytes(8).toString('hex'),
+  });
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return Buffer.concat([iv, authTag, encrypted]).toString('base64url');
+}
+
+export function verifyDashboardToken(
+  token: string,
+  expectedIdentity: DashboardUrlIdentity,
+  userSalt: string
+): boolean {
+  if (!token || !userSalt) return false;
+  try {
+    const raw = Buffer.from(token, 'base64url');
+    if (raw.length < 29) return false;
+    const iv = raw.subarray(0, 12);
+    const authTag = raw.subarray(12, 28);
+    const ciphertext = raw.subarray(28);
+
+    const key = deriveUserDashboardKey(userSalt);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(authTag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+    const parsed = JSON.parse(decrypted) as {
+      sub?: number;
+      role?: string;
+      email?: string;
+      teamId?: string;
+    };
+
+    return (
+      parsed.sub === expectedIdentity.sub &&
+      parsed.role === expectedIdentity.role &&
+      String(parsed.email || '').toLowerCase() === expectedIdentity.email.toLowerCase() &&
+      String(parsed.teamId || '') === String(expectedIdentity.teamId || '')
+    );
+  } catch {
+    return false;
+  }
+}

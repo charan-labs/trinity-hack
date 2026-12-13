@@ -18,6 +18,7 @@ export interface AuthUser {
   createdAt?: string;
   teamId?: string;
   teamName?: string;
+  dashboardToken?: string;
 }
 
 export interface RegisteredTeam {
@@ -184,6 +185,20 @@ export async function fetchCurrentUser(): Promise<AuthUser | null> {
       clearAuthToken();
     }
     return null;
+  }
+}
+
+export async function verifyDashboardUrlToken(dashboardToken: string): Promise<boolean> {
+  const token = getAuthToken();
+  if (!token || !dashboardToken) return false;
+  try {
+    const res = await apiFetch<{ valid?: boolean }>('/api/auth/verify-dashboard-url', {
+      method: 'POST',
+      body: JSON.stringify({ token: dashboardToken }),
+    });
+    return Boolean(res.valid);
+  } catch {
+    return false;
   }
 }
 

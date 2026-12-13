@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 export interface TursoArg {
   type: 'text' | 'integer' | 'null';
   value?: string;
@@ -94,6 +96,7 @@ export async function ensureSchema(): Promise<void> {
       department TEXT NOT NULL DEFAULT '',
       is_protected INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'ACTIVE',
+      dashboard_salt TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS audit_logs (
@@ -305,6 +308,8 @@ export async function ensureSchema(): Promise<void> {
     `ALTER TABLE users ADD COLUMN mobile_number TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE users ADD COLUMN gender TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE users ADD COLUMN department TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN dashboard_salt TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN dashboard_salt TEXT NOT NULL DEFAULT ''`,
   ];
   for (const sql of psAlterColumns) {
     try {
@@ -319,6 +324,34 @@ export async function ensureSchema(): Promise<void> {
     `UPDATE users SET role = 'CO-ORDINATOR' WHERE role = 'ADMIN'`,
     `UPDATE users SET role = 'OPERATOR' WHERE role = 'USER'`,
   ]);
+
+  // Ensure every existing user and registered team has a unique per-user dashboard_salt
+  const [missingUserSaltsRes, missingTeamSaltsRes] = await dbExecute([
+    `SELECT id FROM users WHERE dashboard_salt = ''`,
+    `SELECT id FROM registered_teams WHERE dashboard_salt = ''`,
+  ]);
+  const saltStatements: TursoStatement[] = [];
+  for (const r of mapRows(missingUserSaltsRes)) {
+    saltStatements.push({
+      sql: `UPDATE users SET dashboard_salt = ? WHERE id = ?`,
+      args: [
+        { type: 'text', value: crypto.randomBytes(16).toString('hex') },
+        { type: 'integer', value: String(r.id) },
+      ],
+    });
+  }
+  for (const r of mapRows(missingTeamSaltsRes)) {
+    saltStatements.push({
+      sql: `UPDATE registered_teams SET dashboard_salt = ? WHERE id = ?`,
+      args: [
+        { type: 'text', value: crypto.randomBytes(16).toString('hex') },
+        { type: 'integer', value: String(r.id) },
+      ],
+    });
+  }
+  if (saltStatements.length > 0) {
+    await dbExecute(saltStatements);
+  }
   const optCount = Number(mapRows(optCountRes[0])[0]?.cnt ?? 0);
   if (optCount === 0) {
     const now = new Date().toISOString();
