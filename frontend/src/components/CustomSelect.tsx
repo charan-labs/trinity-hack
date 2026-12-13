@@ -144,7 +144,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
             ref={menuRef}
             role="listbox"
             style={menuStyle}
-            className="z-[9999] rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-xl py-1 max-h-64 overflow-y-auto no-scrollbar"
+            className="z-9999 rounded-xl bg-[#FFFDF9] border border-[#DFD7C8] shadow-xl py-1 max-h-64 overflow-y-auto no-scrollbar"
           >
             {options.map((opt, idx) => {
               const isSelected = opt.value === value;
