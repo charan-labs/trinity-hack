@@ -42,7 +42,7 @@ import {
 } from '../lib/api';
 import { downloadCertificateAsPdf, downloadDataUrl } from '../lib/certificateGenerator';
 
-type StudentTab = 'team' | 'submission';
+type StudentTab = 'team' | 'submission' | 'certificates';
 
 interface StudentDashboardProps {
   currentUser: AuthUser;
@@ -441,6 +441,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       title: 'Project Submission',
       subtitle: 'Select a published Problem Statement, describe your solution, and upload your PDF.',
     },
+    certificates: {
+      title: 'Team Certificates',
+      subtitle: 'View and download personalized certificates published for your team.',
+    },
   };
 
   return (
@@ -524,6 +528,30 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 }`}
               >
                 {submission ? 'Done' : 'Open'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('certificates')}
+              className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                activeTab === 'certificates'
+                  ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                  : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Award className={`w-4 h-4 ${activeTab === 'certificates' ? 'text-[#2A6F5B]' : ''}`} />
+                Team Certificates
+              </span>
+              <span
+                className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                  activeTab === 'certificates'
+                    ? 'bg-[#E9F3EF] text-[#215747]'
+                    : 'bg-[#EFE9DE] text-[#635B52]'
+                }`}
+              >
+                {certificates.length}
               </span>
             </button>
           </nav>
@@ -1167,8 +1195,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   </div>
                 </form>
               )}
+            </>
+          )}
 
-              {/* Published Certificates for this Team */}
+          {/* TAB 3: TEAM CERTIFICATES */}
+          {activeTab === 'certificates' && (
+            <>
               <div className="paper-card rounded-2xl p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
                   <div className="flex items-center gap-3">
