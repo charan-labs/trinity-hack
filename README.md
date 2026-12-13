@@ -1,6 +1,6 @@
 # TRINITY HACK 2026 — Official Hackathon Portal
 
-Official registration, problem statement, team management, and RBAC administration portal for **TRINITY HACK 2026** (Trinity College of Engineering & Technology, Autonomous).
+Official registration, problem statement, attendance, shortlisting, encrypted UTM analytics, and RBAC administration portal for **TRINITY HACK 2026** (Trinity College of Engineering & Technology, Autonomous, Peddapalli).
 
 - **Live Frontend:** https://trinity-hack.web.app
 - **Live Backend API:** https://trinity-hack-backend.onrender.com
@@ -10,8 +10,8 @@ Official registration, problem statement, team management, and RBAC administrati
 
 ## Tech Stack
 
-- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4, Lucide Icons, SheetJS (`xlsx`)
-- **Backend:** Node.js HTTP server (TypeScript), custom HMAC-SHA256 session tokens, `scrypt` password hashing
+- **Frontend:** React 19, TypeScript, Vite 6 (with `React.lazy` code-splitting & vendor chunking), Tailwind CSS v4, Lucide Icons, SheetJS (`xlsx`, dynamically imported)
+- **Backend:** Node.js HTTP server (TypeScript), `gzip` response compression, HMAC-SHA256 session tokens, `scrypt` password hashing, AES-256-GCM per-user dashboard URL & UTM token encryption
 - **Database:** Turso (LibSQL over HTTP pipeline API)
 - **Hosting:** Firebase Hosting (Frontend) + Render (Backend)
 
@@ -23,23 +23,27 @@ Official registration, problem statement, team management, and RBAC administrati
 trinity-hack/
 ├── backend/
 │   ├── src/
-│   │   ├── index.ts        # HTTP API server, RBAC, routes, upload/download handlers
+│   │   ├── index.ts        # HTTP API server, RBAC, gzip, routes, upload/download handlers
 │   │   ├── db.ts           # Turso client, schema creation, column migrations, audit logs
-│   │   ├── auth.ts         # scrypt password hashing & HMAC-SHA256 session tokens
+│   │   ├── auth.ts         # scrypt hashing, HMAC-SHA256 sessions, AES-256-GCM URL & UTM tokens
 │   │   ├── seed.ts         # Protected DEVELOPER account verification/seeding
-│   │   └── security.ts     # Rate limiting, exponential backoff, strict validation, upload magic-byte checks
+│   │   └── security.ts     # Rate limiting, exponential backoff, strict validation, upload checks
 │   ├── package.json
 │   └── tsconfig.json
 ├── frontend/
+│   ├── public/
+│   │   ├── robots.txt      # Crawler rules & sitemap reference
+│   │   └── sitemap.xml     # XML sitemap with image metadata
 │   ├── src/
-│   │   ├── components/     # Landing sections, Registration, Login, Student & Admin Dashboards
+│   │   ├── components/     # Lazy-loaded pages, Registration, Login, Student & Admin Dashboards
 │   │   ├── data/           # Default hackathon content & fallbacks
 │   │   ├── lib/api.ts      # Typed API client with VITE_API_BASE_URL support
 │   │   └── types/          # TypeScript interfaces
 │   ├── .env.example
+│   ├── index.html          # SEO metadata, Schema.org Event JSON-LD, preconnect hints
 │   ├── package.json
-│   └── vite.config.ts
-├── firebase.json           # Firebase Hosting config (serves frontend/dist with SPA rewrite)
+│   └── vite.config.ts      # Manual vendor chunks (react-vendor, icons, xlsx) & dev proxy
+├── firebase.json           # Firebase Hosting config, cache headers, SPA rewrite
 ├── .firebaserc             # Default Firebase project (trinity-hack)
 ├── render.yaml             # Render Blueprint for backend web service
 └── PRODUCTION.md           # Detailed Render & Firebase deployment guide
@@ -53,27 +57,32 @@ Permissions are enforced on both the backend API and the Dashboard UI:
 
 | Module | `DEVELOPER` | `CO-ORDINATOR` | `SPOC` | `OPERATOR` |
 |---|---|---|---|---|
-| Registered Teams | Full | Full | View | View |
-| Problem Statements | Full | Full | View | View |
-| Courses & Depts | Full | Full | View | — |
-| PPT & Guidelines | Full | Full | View | — |
-| Institute SPOCs | Full | Full | View | — |
-| Implementation Team | Full | Full | View | — |
-| Hackathon Pulse & Updates | Full | Full | View | — |
-| Co-ordinators | Full | Full | View | — |
-| RBAC (Role Assignment) | Full | — | — | — |
-| Security Audit Log | Full | — | — | — |
+| Registered Teams | Full Access | Operational Manage | View Only | Edit + Mark Attendance (in Team Details) |
+| Attendance (Overview & Export) | Full Access | Operational Manage | View Only | — |
+| Team Shortlisting | Full Access | Operational Manage | View Only | — |
+| Problem Statements | Full Access | Operational Manage | View Only | View Only |
+| Courses & Departments | Full Access | Operational Manage | View Only | — |
+| PPT & Guidelines | Full Access | Operational Manage | View Only | — |
+| Institute SPOCs | Full Access | Operational Manage | View Only | — |
+| Implementation Team | Full Access | Operational Manage | View Only | — |
+| Hackathon Pulse | Full Access | Operational Manage | View Only | — |
+| Inquiries | Full Access | Operational Manage | View Only | Edit Access (Resolve/Reopen) |
+| UTM Tracking | Full Access | Operational Manage | View Only (Analytics) | — |
+| Co-ordinators & RBAC | Full Access | Operational Manage | View Only | — |
+| Security Audit Log | Full Access | — | — | — |
 
-Team Leaders sign in separately via `/api/auth/team-login` to access the **Student Dashboard** (roster management and PDF/PPTX project submission).
+Team Leaders sign in separately via `/api/auth/team-login` to access the **Student Dashboard** (roster management, OTP-style PS ID selection, and PDF/PPTX project submission).
 
 ---
 
 ## Key Features
 
-- **Team Leader Registration**: Supports **Offline** and **Online** participation modes, Student / Other registration tracks, Aadhaar/ID-matched full name, `+91` mobile verification, and Confirm Portal Password validation.
-- **Problem Statements (Import & Export)**: Bulk import up to **300** problem statements from `.xls` / `.xlsx` workbooks with client & server validation and downloadable sample template, `.xlsx` export, bulk publish, A–Z / Z–A ID sorting, and configurable pagination (`10` / `20` / `50` / `100` per page).
-- **Live Landing Page Management**: Co-ordinators and Developers can update **Hackathon Pulse & Updates** (eyebrow, status badge, announcements, and live countdown), **Institute SPOCs**, **Implementation Team**, **Official Idea PPT**, and **Guidelines PDF** directly from the Dashboard.
-- **Security Hardening**: Configurable per-IP and per-account rate limiting with exponential backoff, strict input validation, magic-byte file upload verification, and immutable security audit logs.
+- **Per-User Salted Encrypted Dashboard URLs**: Each user and team receives a unique `dashboard_salt` in Turso; `#dashboard/<token>` URLs are encrypted with **AES-256-GCM** and verified via `/api/auth/verify-dashboard-url` so one user's URL cannot access another user's dashboard.
+- **AES-256-GCM Encrypted UTM Tracking**: Generate tamper-proof `?utm_enc=<token>#<targetPage>` links for all public pages (`Home`, `About`, `Themes`, `Guidelines`, `Problem Statement`, `Roadmap`, `FAQs`, `Contact`, `Know Your SPOC`, `Team`, `Registration`, `Login`) and track verified campaign visits in **Campaign Attribution Analytics**.
+- **Team Leader Registration & Student Dashboard**: Supports **Offline** and **Online** modes, Student / Other tracks, Aadhaar/ID-matched full name, 10-digit mobile validation, Confirm Portal Password, OTP-style PS ID entry, and registration status toggle (`OPEN` / `UPCOMING` / `CLOSED`).
+- **Attendance & Team Shortlisting**: Configurable attendance window (`Open` / `Upcoming` / `Closed`), Team Present/Absent gating for individual member marking, single-sheet Excel attendance export, and round-based shortlisting for Present teams.
+- **Problem Statements (Import & Export)**: Bulk import up to **300** problem statements from `.xls` / `.xlsx` workbooks with downloadable sample template, `.xlsx` export, bulk publish, A–Z / Z–A ID sorting, and pagination (`10` / `20` / `50` / `100`).
+- **Performance & SEO**: Route-level `React.lazy` code-splitting, on-demand `xlsx` loading, backend `gzip` compression, Firebase Hosting `Cache-Control` headers, `sitemap.xml`, `robots.txt`, Open Graph tags, and Schema.org `Event` structured data.
 
 ---
 
@@ -81,7 +90,7 @@ Team Leaders sign in separately via `/api/auth/team-login` to access the **Stude
 
 ### Prerequisites
 
-- Node.js 20+ (with `npm` or `pnpm`)
+- Node.js 20+ (with `npm`)
 - A Turso database URL and auth token
 
 ### 1. Configure Backend Environment
@@ -90,8 +99,8 @@ Create `backend/.env`:
 
 ```env
 PORT=4000
-TURSO_DATABASE_URL=libsql://your-db.turso.io
-TURSO_AUTH_TOKEN=your-turso-token
+TURSO_URL=libsql://your-db.turso.io
+TURSO_TOKEN=your-turso-token
 SESSION_SECRET=replace-with-long-random-secret
 
 # Required only on a brand-new empty database to seed the first DEVELOPER account:
