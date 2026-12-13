@@ -45,7 +45,9 @@ import { StudentDashboard } from './StudentDashboard';
 import {
   AcademicOption,
   apiUrl,
+  AttendanceSettingsContent,
   AttendanceStatus,
+  AttendanceWindowStatus,
   AuditLogEntry,
   AuthUser,
   bulkImportProblemStatements,
@@ -264,6 +266,10 @@ export const DashboardPage: React.FC = () => {
   const [regNote, setRegNote] = useState('');
   const [savingRegStatus, setSavingRegStatus] = useState(false);
   const [regStatusMsg, setRegStatusMsg] = useState<string | null>(null);
+  const [attendanceWindowStatus, setAttendanceWindowStatus] =
+    useState<AttendanceWindowStatus>('OPEN');
+  const [savingAttendanceWindow, setSavingAttendanceWindow] = useState(false);
+  const [attendanceWindowMsg, setAttendanceWindowMsg] = useState<string | null>(null);
   const [pulseModalOpen, setPulseModalOpen] = useState(false);
   const [editingPulseId, setEditingPulseId] = useState<string | null>(null);
   const [pulseItemForm, setPulseItemForm] = useState<Omit<HeroPulseItem, 'id'>>({
@@ -301,6 +307,38 @@ export const DashboardPage: React.FC = () => {
       // Ignore if backend not restarted yet
     }
   }, []);
+
+  const loadAttendanceSettings = useCallback(async () => {
+    try {
+      const res = await fetchSiteContent<AttendanceSettingsContent>('ATTENDANCE_SETTINGS');
+      if (res.found && res.content?.status) {
+        setAttendanceWindowStatus(res.content.status);
+      }
+    } catch {
+      // Default to OPEN if unavailable
+    }
+  }, []);
+
+  const handleUpdateAttendanceWindow = async (nextStatus: AttendanceWindowStatus) => {
+    setSavingAttendanceWindow(true);
+    setAttendanceWindowMsg(null);
+    setError(null);
+    try {
+      await saveSiteContent('ATTENDANCE_SETTINGS', { status: nextStatus });
+      setAttendanceWindowStatus(nextStatus);
+      setAttendanceWindowMsg(
+        nextStatus === 'OPEN'
+          ? 'Attendance is now Open. Teams and members can be marked.'
+          : nextStatus === 'UPCOMING'
+            ? 'Attendance is set to Upcoming (not started yet). Marking is disabled.'
+            : 'Attendance is now Closed. Marking attendance is disabled.'
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update attendance status.');
+    } finally {
+      setSavingAttendanceWindow(false);
+    }
+  };
 
   const handleUpdateRegistrationStatus = async (
     nextStatus: RegistrationStatus,
@@ -461,6 +499,7 @@ export const DashboardPage: React.FC = () => {
           loadImplTeam(),
           loadHeroPulse(),
           loadRegistrationSettings(),
+          loadAttendanceSettings(),
         ]);
         setAdminUsers(users);
         setInquiriesList(inquiries);
@@ -2568,6 +2607,105 @@ export const DashboardPage: React.FC = () => {
           {/* TAB: TEAM ATTENDANCE */}
           {activeTab === 'attendance' && (
             <>
+              {/* Start / Close Attendance Control */}
+              <div className="paper-card rounded-2xl p-4 sm:p-5 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start sm:items-center gap-3">
+                    <div
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                        attendanceWindowStatus === 'OPEN'
+                          ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                          : attendanceWindowStatus === 'UPCOMING'
+                            ? 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
+                            : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                      }`}
+                    >
+                      {attendanceWindowStatus === 'OPEN' ? (
+                        <CheckCircle2 className="w-4 h-4" />
+                      ) : attendanceWindowStatus === 'UPCOMING' ? (
+                        <Clock className="w-4 h-4" />
+                      ) : (
+                        <Lock className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-display font-bold text-sm sm:text-base text-[#171412]">
+                          Attendance Marking Status
+                        </h3>
+                        <span
+                          className={`font-mono-code text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
+                            attendanceWindowStatus === 'OPEN'
+                              ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                              : attendanceWindowStatus === 'UPCOMING'
+                                ? 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
+                                : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                          }`}
+                        >
+                          {attendanceWindowStatus === 'OPEN'
+                            ? 'Open'
+                            : attendanceWindowStatus === 'UPCOMING'
+                              ? 'Upcoming'
+                              : 'Closed'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#635B52]">
+                        {attendanceWindowStatus === 'OPEN'
+                          ? 'Attendance is Open. Coordinators can mark team and individual attendance.'
+                          : attendanceWindowStatus === 'UPCOMING'
+                            ? 'Attendance has not started yet (Upcoming). Marking is disabled until Open Attendance is clicked.'
+                            : 'Attendance is Closed. Marking attendance is disabled until reopened.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {canManageTeams && (
+                    <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl shrink-0 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        disabled={savingAttendanceWindow}
+                        onClick={() => void handleUpdateAttendanceWindow('UPCOMING')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap text-center ${
+                          attendanceWindowStatus === 'UPCOMING'
+                            ? 'bg-[#9A5B13] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        Upcoming
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingAttendanceWindow}
+                        onClick={() => void handleUpdateAttendanceWindow('OPEN')}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap text-center ${
+                          attendanceWindowStatus === 'OPEN'
+                            ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        Open Attendance
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingAttendanceWindow}
+                        onClick={() => void handleUpdateAttendanceWindow('CLOSED')}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap text-center ${
+                          attendanceWindowStatus === 'CLOSED'
+                            ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        Close Attendance
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {attendanceWindowMsg && (
+                  <div className="text-xs font-semibold text-[#215747]">{attendanceWindowMsg}</div>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
                 {[
                   { label: 'Total Teams', value: attendanceStats.total, accent: 'bg-[#171412]', text: 'text-[#171412]' },

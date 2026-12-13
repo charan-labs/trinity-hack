@@ -727,13 +727,20 @@ export interface RegistrationSettingsContent {
   note?: string;
 }
 
+export type AttendanceWindowStatus = 'UPCOMING' | 'OPEN' | 'CLOSED';
+
+export interface AttendanceSettingsContent {
+  status: AttendanceWindowStatus;
+}
+
 export type SiteContentKey =
   | 'GUIDELINES_PAGE'
   | 'IDEA_PPT_PAGE'
   | 'SPOC_DIRECTORY'
   | 'IMPLEMENTATION_TEAM'
   | 'HERO_PULSE'
-  | 'REGISTRATION_SETTINGS';
+  | 'REGISTRATION_SETTINGS'
+  | 'ATTENDANCE_SETTINGS';
 
 export async function fetchSiteContent<T>(
   key: SiteContentKey
@@ -752,6 +759,7 @@ export async function saveSiteContent(
     | TeamMember[]
     | HeroPulseContent
     | RegistrationSettingsContent
+    | AttendanceSettingsContent
 ): Promise<{ ok: boolean; updatedAt: string }> {
   return apiFetch<{ ok: boolean; updatedAt: string }>('/api/admin/site-content', {
     method: 'POST',

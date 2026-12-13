@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, UserCheck, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, Loader2, Lock, UserCheck, XCircle } from 'lucide-react';
 import {
+  AttendanceSettingsContent,
   AttendanceStatus,
+  AttendanceWindowStatus,
   fetchCurrentUser,
+  fetchSiteContent,
   fetchTeamDetails,
   TeamDetailsResponse,
   updateTeamAttendance,
@@ -19,19 +22,27 @@ export const TeamAttendancePage: React.FC<TeamAttendancePageProps> = ({ teamId }
   const [canMarkAttendance, setCanMarkAttendance] = useState(false);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [attendanceWindow, setAttendanceWindow] = useState<AttendanceWindowStatus>('OPEN');
 
   const loadAttendance = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [details, me] = await Promise.all([
+      const [details, me, attSettings] = await Promise.all([
         fetchTeamDetails(teamId),
         fetchCurrentUser().catch(() => null),
+        fetchSiteContent<AttendanceSettingsContent>('ATTENDANCE_SETTINGS').catch(() => ({
+          found: false,
+          content: undefined,
+        })),
       ]);
       setData(details);
       setCanMarkAttendance(
         Boolean(me && (me.role === 'DEVELOPER' || me.role === 'CO-ORDINATOR' || me.role === 'SPOC'))
       );
+      if (attSettings.found && attSettings.content?.status) {
+        setAttendanceWindow(attSettings.content.status);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load team attendance.');
     } finally {
@@ -48,7 +59,7 @@ export const TeamAttendancePage: React.FC<TeamAttendancePageProps> = ({ teamId }
     leaderAttendance?: AttendanceStatus;
     memberAttendances?: Array<{ memberId: number; attendance: AttendanceStatus }>;
   }) => {
-    if (!data || !canMarkAttendance) return;
+    if (!data || !canMarkAttendance || attendanceWindow !== 'OPEN') return;
     const prev = data;
     setActionError(null);
     setSaving(true);
@@ -99,7 +110,8 @@ export const TeamAttendancePage: React.FC<TeamAttendancePageProps> = ({ teamId }
 
   const teamAtt: AttendanceStatus = data?.team.teamAttendance || 'UNMARKED';
   const leaderAtt: AttendanceStatus = data?.team.leaderAttendance || 'UNMARKED';
-  const individualEnabled = teamAtt === 'PRESENT';
+  const attendanceOpen = attendanceWindow === 'OPEN';
+  const individualEnabled = attendanceOpen && teamAtt === 'PRESENT';
   const totalPeople = data ? 1 + data.members.length : 0;
   const presentCount = data
     ? (leaderAtt === 'PRESENT' ? 1 : 0) +
@@ -202,6 +214,25 @@ export const TeamAttendancePage: React.FC<TeamAttendancePageProps> = ({ teamId }
               </div>
             )}
 
+            {!attendanceOpen && (
+              <div
+                className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-xs font-semibold ${
+                  attendanceWindow === 'UPCOMING'
+                    ? 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
+                    : 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                }`}
+              >
+                {attendanceWindow === 'UPCOMING' ? (
+                  <Clock className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Lock className="w-4 h-4 shrink-0" />
+                )}
+                {attendanceWindow === 'UPCOMING'
+                  ? 'Attendance has not started yet (Upcoming). Marking attendance is disabled until Open Attendance is enabled in the Dashboard.'
+                  : 'Attendance is currently Closed. Marking attendance is disabled until Open Attendance is enabled in the Dashboard.'}
+              </div>
+            )}
+
             {/* Team Attendance Status */}
             <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -234,9 +265,9 @@ export const TeamAttendancePage: React.FC<TeamAttendancePageProps> = ({ teamId }
                 <div className="inline-flex items-center gap-1.5 bg-[#FFFDF9] border border-[#E4DDD0] p-1 rounded-xl shrink-0">
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={saving || !attendanceOpen}
                     onClick={() => void handleAttendanceUpdate({ teamAttendance: 'PRESENT' })}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                       teamAtt === 'PRESENT'
                         ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
                         : 'text-[#635B52] hover:text-[#171412]'
@@ -247,9 +278,9 @@ export const TeamAttendancePage: React.FC<TeamAttendancePageProps> = ({ teamId }
                   </button>
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={saving || !attendanceOpen}
                     onClick={() => void handleAttendanceUpdate({ teamAttendance: 'ABSENT' })}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
                       teamAtt === 'ABSENT'
                         ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
                         : 'text-[#635B52] hover:text-[#171412]'

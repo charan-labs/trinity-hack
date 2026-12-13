@@ -2830,6 +2830,33 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
 
+      const attSettingRes = await dbExecute([
+        {
+          sql: `SELECT content_json FROM site_content WHERE key = 'ATTENDANCE_SETTINGS'`,
+        },
+      ]);
+      const attSettingRow = mapRows(attSettingRes[0])[0];
+      if (attSettingRow?.content_json) {
+        try {
+          const parsed = JSON.parse(String(attSettingRow.content_json)) as { status?: string };
+          const attStatus = String(parsed.status || 'OPEN').toUpperCase();
+          if (attStatus === 'UPCOMING') {
+            sendJson(res, 403, {
+              error: 'Attendance has not started yet (Upcoming). Open Attendance to mark attendance.',
+            });
+            return;
+          }
+          if (attStatus === 'CLOSED') {
+            sendJson(res, 403, {
+              error: 'Attendance is currently closed. Open Attendance to mark attendance.',
+            });
+            return;
+          }
+        } catch {
+          // Ignore malformed JSON
+        }
+      }
+
       const body = await readBody(req);
       const validStates = new Set(['UNMARKED', 'PRESENT', 'ABSENT']);
       const normalizeAttendance = (val: unknown): 'UNMARKED' | 'PRESENT' | 'ABSENT' | null => {
@@ -3137,7 +3164,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         key !== 'SPOC_DIRECTORY' &&
         key !== 'IMPLEMENTATION_TEAM' &&
         key !== 'HERO_PULSE' &&
-        key !== 'REGISTRATION_SETTINGS'
+        key !== 'REGISTRATION_SETTINGS' &&
+        key !== 'ATTENDANCE_SETTINGS'
       ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
@@ -3181,7 +3209,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         key !== 'SPOC_DIRECTORY' &&
         key !== 'IMPLEMENTATION_TEAM' &&
         key !== 'HERO_PULSE' &&
-        key !== 'REGISTRATION_SETTINGS'
+        key !== 'REGISTRATION_SETTINGS' &&
+        key !== 'ATTENDANCE_SETTINGS'
       ) {
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
