@@ -748,31 +748,56 @@ export async function downloadCertificatePdf(certificateId: string): Promise<voi
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  const res = await fetch(
-    apiUrl(`/api/certificates/download-pdf?certificateId=${encodeURIComponent(certificateId)}`),
-    { headers }
-  );
-  if (!res.ok) {
+
+  let res: Response | null = null;
+  try {
+    res = await fetch(
+      apiUrl(`/api/certificates/download-pdf?certificateId=${encodeURIComponent(certificateId)}`),
+      { headers }
+    );
+  } catch {
+    res = null;
+  }
+
+  if (res && res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/pdf')) {
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = `${certificateId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(objectUrl);
+      return;
+    }
+
+    const pptxBuffer = await res.arrayBuffer();
+    await convertPptxBytesToPdf(new Uint8Array(pptxBuffer), `${certificateId}.pdf`);
+    return;
+  }
+
+  if (res && !res.ok && res.status !== 404) {
     const payload = await res.json().catch(() => ({}));
     throw new Error(
       (payload as { error?: string }).error || `Failed to download PDF (${res.status})`
     );
   }
-  const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('application/pdf')) {
-    const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = objectUrl;
-    a.download = `${certificateId}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(objectUrl);
-    return;
-  }
 
-  const pptxBuffer = await res.arrayBuffer();
+  // Fallback: fetch edited PPTX and convert to PDF in the browser
+  const pptxRes = await fetch(
+    apiUrl(`/api/certificates/download-pptx?certificateId=${encodeURIComponent(certificateId)}`),
+    { headers }
+  );
+  if (!pptxRes.ok) {
+    const payload = await pptxRes.json().catch(() => ({}));
+    throw new Error(
+      (payload as { error?: string }).error || `Failed to download PDF (${pptxRes.status})`
+    );
+  }
+  const pptxBuffer = await pptxRes.arrayBuffer();
   await convertPptxBytesToPdf(new Uint8Array(pptxBuffer), `${certificateId}.pdf`);
 }
 
