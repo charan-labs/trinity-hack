@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -10,13 +11,19 @@ import {
   Maximize2,
   Minimize2,
   Sparkles,
+  UserCheck,
   Users,
+  X,
+  XCircle,
 } from 'lucide-react';
 import {
+  AttendanceStatus,
+  fetchCurrentUser,
   fetchSubmissionPdfBlob,
   fetchTeamDetails,
   fetchTeams,
   TeamDetailsResponse,
+  updateTeamAttendance,
 } from '../lib/api';
 
 interface TeamDetailsPageProps {
@@ -33,14 +40,24 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [pdfPage, setPdfPage] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [canMarkAttendance, setCanMarkAttendance] = useState(false);
+  const [savingAttendance, setSavingAttendance] = useState(false);
+  const [attendanceError, setAttendanceError] = useState<string | null>(null);
+  const [attendanceModalOpen, setAttendanceModalOpen] = useState(false);
   const pdfContainerRef = useRef<HTMLDivElement>(null);
 
   const loadDetails = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const details = await fetchTeamDetails(teamId);
+      const [details, me] = await Promise.all([
+        fetchTeamDetails(teamId),
+        fetchCurrentUser().catch(() => null),
+      ]);
       setData(details);
+      setCanMarkAttendance(
+        Boolean(me && (me.role === 'DEVELOPER' || me.role === 'CO-ORDINATOR' || me.role === 'SPOC'))
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load team details.';
       if (msg.toLowerCase().includes('not found')) {
@@ -117,6 +134,312 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
     }
   };
 
+  const handleAttendanceUpdate = async (payload: {
+    teamAttendance?: AttendanceStatus;
+    leaderAttendance?: AttendanceStatus;
+    memberAttendances?: Array<{ memberId: number; attendance: AttendanceStatus }>;
+  }) => {
+    if (!data || !canMarkAttendance) return;
+    const prev = data;
+    setAttendanceError(null);
+    setSavingAttendance(true);
+
+    setData((curr) => {
+      if (!curr) return curr;
+      const memberMap = new Map(
+        (payload.memberAttendances || []).map((m) => [m.memberId, m.attendance])
+      );
+      return {
+        ...curr,
+        team: {
+          ...curr.team,
+          teamAttendance: payload.teamAttendance ?? curr.team.teamAttendance ?? 'UNMARKED',
+          leaderAttendance: payload.leaderAttendance ?? curr.team.leaderAttendance ?? 'UNMARKED',
+        },
+        members: curr.members.map((m) =>
+          memberMap.has(m.id) ? { ...m, attendance: memberMap.get(m.id) } : m
+        ),
+      };
+    });
+
+    try {
+      const res = await updateTeamAttendance(teamId, payload);
+      setData((curr) =>
+        curr
+          ? {
+              ...curr,
+              team: {
+                ...curr.team,
+                teamAttendance: res.teamAttendance,
+                leaderAttendance: res.leaderAttendance,
+                attendanceUpdatedAt: res.attendanceUpdatedAt,
+                attendanceUpdatedBy: res.attendanceUpdatedBy,
+              },
+            }
+          : curr
+      );
+    } catch (err) {
+      setData(prev);
+      setAttendanceError(
+        err instanceof Error ? err.message : 'Unable to update attendance.'
+      );
+    } finally {
+      setSavingAttendance(false);
+    }
+  };
+
+  const renderAttendanceBody = () => {
+    if (!data) return null;
+    const teamAtt: AttendanceStatus = data.team.teamAttendance || 'UNMARKED';
+    const leaderAtt: AttendanceStatus = data.team.leaderAttendance || 'UNMARKED';
+    const individualEnabled = teamAtt === 'PRESENT';
+    const totalPeople = 1 + data.members.length;
+    const presentCount =
+      (leaderAtt === 'PRESENT' ? 1 : 0) +
+      data.members.filter((m) => m.attendance === 'PRESENT').length;
+
+    const statusBadge = (st: AttendanceStatus) =>
+      st === 'PRESENT'
+        ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+        : st === 'ABSENT'
+          ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+          : 'bg-[#F4EFE6] border-[#E4DDD0] text-[#635B52]';
+
+    const statusLabel = (st: AttendanceStatus) =>
+      st === 'PRESENT' ? 'Present' : st === 'ABSENT' ? 'Absent' : 'Unmarked';
+
+    const teamStatusLabel = (st: AttendanceStatus) =>
+      st === 'PRESENT' ? 'Team Present' : st === 'ABSENT' ? 'Team Absent' : 'Unmarked';
+
+    return (
+      <>
+        {attendanceError && (
+          <div className="rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] px-4 py-2.5 text-xs font-semibold text-[#B83B20]">
+            {attendanceError}
+          </div>
+        )}
+
+        {/* Team Attendance Status Bar */}
+        <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="font-display font-bold text-sm text-[#171412]">
+                Team Attendance Status
+              </div>
+              <span
+                className={`font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusBadge(
+                  teamAtt
+                )}`}
+              >
+                {teamStatusLabel(teamAtt)}
+              </span>
+            </div>
+            <p className="text-xs text-[#635B52] mt-0.5">
+              {data.team.attendanceUpdatedAt
+                ? `Last updated ${new Date(data.team.attendanceUpdatedAt).toLocaleString('en-IN')}${
+                    data.team.attendanceUpdatedBy ? ` by ${data.team.attendanceUpdatedBy}` : ''
+                  }`
+                : 'Select Team Present to enable individual attendance marking.'}
+            </p>
+          </div>
+
+          {canMarkAttendance ? (
+            <div className="inline-flex items-center gap-1.5 bg-[#FFFDF9] border border-[#E4DDD0] p-1 rounded-xl shrink-0">
+              <button
+                type="button"
+                disabled={savingAttendance}
+                onClick={() => void handleAttendanceUpdate({ teamAttendance: 'PRESENT' })}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                  teamAtt === 'PRESENT'
+                    ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412]'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Team Present
+              </button>
+              <button
+                type="button"
+                disabled={savingAttendance}
+                onClick={() => void handleAttendanceUpdate({ teamAttendance: 'ABSENT' })}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 ${
+                  teamAtt === 'ABSENT'
+                    ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412]'
+                }`}
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                Team Absent
+              </button>
+            </div>
+          ) : (
+            <span
+              className={`font-mono-code text-xs font-bold px-3 py-1 rounded-full border self-start sm:self-auto ${statusBadge(
+                teamAtt
+              )}`}
+            >
+              {teamStatusLabel(teamAtt)}
+            </span>
+          )}
+        </div>
+
+        {/* Individual Attendance (Team Leader + Members) */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                Individual Attendance ({totalPeople})
+              </span>
+              <span className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412]">
+                {presentCount} / {totalPeople} Present
+              </span>
+            </div>
+            {canMarkAttendance && !individualEnabled && (
+              <span className="text-[11px] font-medium text-[#9A5B13] bg-[#FFF5E6] border border-[#F3DEC0] px-2.5 py-0.5 rounded-full">
+                {teamAtt === 'ABSENT'
+                  ? 'Disabled while Team Absent is selected'
+                  : 'Select Team Present to enable controls'}
+              </span>
+            )}
+          </div>
+
+          <div
+            className={`divide-y divide-[#EFE9DE] rounded-2xl border border-[#E4DDD0] overflow-hidden bg-[#FFFDF9] transition-opacity ${
+              canMarkAttendance && !individualEnabled ? 'opacity-70' : ''
+            }`}
+          >
+            {/* Team Leader Row */}
+            <div className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-sm text-[#171412]">{data.team.fullName}</span>
+                  <span className="font-mono-code text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20]">
+                    Team Leader
+                  </span>
+                </div>
+                <div className="text-xs text-[#635B52] mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <span className="font-mono-code">+91 {data.team.mobileNumber}</span>
+                  <span className="truncate">{data.team.gmail}</span>
+                </div>
+              </div>
+
+              {canMarkAttendance ? (
+                <div className="inline-flex items-center gap-1 bg-[#FAF7F2] border border-[#E4DDD0] p-1 rounded-xl shrink-0 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    disabled={savingAttendance || !individualEnabled}
+                    onClick={() => void handleAttendanceUpdate({ leaderAttendance: 'PRESENT' })}
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                      leaderAtt === 'PRESENT'
+                        ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                        : 'text-[#635B52] hover:text-[#171412]'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Present
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingAttendance || !individualEnabled}
+                    onClick={() => void handleAttendanceUpdate({ leaderAttendance: 'ABSENT' })}
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                      leaderAtt === 'ABSENT'
+                        ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
+                        : 'text-[#635B52] hover:text-[#171412]'
+                    }`}
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    Absent
+                  </button>
+                </div>
+              ) : (
+                <span
+                  className={`font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-full border self-start sm:self-auto ${statusBadge(
+                    leaderAtt
+                  )}`}
+                >
+                  {statusLabel(leaderAtt)}
+                </span>
+              )}
+            </div>
+
+            {/* Additional Members */}
+            {data.members.map((m) => {
+              const memberAtt: AttendanceStatus = m.attendance || 'UNMARKED';
+              return (
+                <div
+                  key={m.id}
+                  className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-sm text-[#171412]">{m.fullName}</span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
+                        {m.roleInTeam}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#635B52] mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      {m.rollNumber && <span className="font-mono-code">{m.rollNumber}</span>}
+                      {m.department && <span>{m.department}</span>}
+                      {m.phone && <span className="font-mono-code">{m.phone}</span>}
+                    </div>
+                  </div>
+
+                  {canMarkAttendance ? (
+                    <div className="inline-flex items-center gap-1 bg-[#FAF7F2] border border-[#E4DDD0] p-1 rounded-xl shrink-0 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        disabled={savingAttendance || !individualEnabled}
+                        onClick={() =>
+                          void handleAttendanceUpdate({
+                            memberAttendances: [{ memberId: m.id, attendance: 'PRESENT' }],
+                          })
+                        }
+                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                          memberAtt === 'PRESENT'
+                            ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Present
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingAttendance || !individualEnabled}
+                        onClick={() =>
+                          void handleAttendanceUpdate({
+                            memberAttendances: [{ memberId: m.id, attendance: 'ABSENT' }],
+                          })
+                        }
+                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                          memberAtt === 'ABSENT'
+                            ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        Absent
+                      </button>
+                    </div>
+                  ) : (
+                    <span
+                      className={`font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-full border self-start sm:self-auto ${statusBadge(
+                        memberAtt
+                      )}`}
+                    >
+                      {statusLabel(memberAtt)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-[#F9F6F0] text-[#171412]">
       {/* Top Bar */}
@@ -143,6 +466,18 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
             <span className="font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-full whitespace-nowrap">
               {teamId}
             </span>
+
+            {canMarkAttendance && data && (
+              <button
+                type="button"
+                onClick={() => setAttendanceModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span className="sm:hidden">Attendance</span>
+                <span className="hidden sm:inline">Mark Attendance</span>
+              </button>
+            )}
 
             {data?.submission?.hasPdf && pdfUrl && (
               <a
@@ -556,6 +891,61 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
           </>
         )}
       </main>
+
+      {/* Mark Attendance Popup Modal */}
+      {attendanceModalOpen && data && (
+        <div
+          className="fixed inset-0 z-50 bg-[#171412]/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setAttendanceModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto paper-card rounded-3xl p-5 sm:p-6 space-y-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4 text-[#2A6F5B]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display font-bold text-base sm:text-lg text-[#171412] truncate">
+                      Mark Attendance &mdash; {data.team.teamName}
+                    </h2>
+                    <span className="font-mono-code text-[10px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2 py-0.5 rounded-full">
+                      {teamId}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#635B52]">
+                    Track team attendance status and individual member attendance separately.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAttendanceModalOpen(false)}
+                aria-label="Close Mark Attendance"
+                className="w-8 h-8 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] flex items-center justify-center text-[#635B52] hover:text-[#171412] shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {renderAttendanceBody()}
+
+            <div className="flex justify-end pt-2 border-t border-[#EFE9DE]">
+              <button
+                type="button"
+                onClick={() => setAttendanceModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

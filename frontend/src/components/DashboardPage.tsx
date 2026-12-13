@@ -45,6 +45,7 @@ import { StudentDashboard } from './StudentDashboard';
 import {
   AcademicOption,
   apiUrl,
+  AttendanceStatus,
   AuditLogEntry,
   AuthUser,
   bulkImportProblemStatements,
@@ -69,6 +70,7 @@ import {
   fetchOfficialIdeaPptInfo,
   fetchRegistrationOptions,
   fetchSiteContent,
+  fetchTeamDetails,
   fetchTeams,
   HeroPulseContent,
   HeroPulseItem,
@@ -94,6 +96,7 @@ import {
 
 type DashboardTab =
   | 'teams'
+  | 'attendance'
   | 'problems'
   | 'options'
   | 'pptx'
@@ -156,7 +159,14 @@ export const DashboardPage: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [activeTab, setActiveTab] = useState<DashboardTab>('teams');
+  const [activeTab, setActiveTab] = useState<DashboardTab>(() => {
+    const returnTab = sessionStorage.getItem('dashboard_return_tab');
+    if (returnTab === 'attendance') {
+      sessionStorage.removeItem('dashboard_return_tab');
+      return 'attendance';
+    }
+    return 'teams';
+  });
 
   const [teams, setTeams] = useState<RegisteredTeam[]>([]);
   const [loadingTeams, setLoadingTeams] = useState(true);
@@ -431,6 +441,9 @@ export const DashboardPage: React.FC = () => {
 
       const teamList = await fetchTeams();
       setTeams(teamList);
+      if (teamList.some((t) => t.teamAttendance === undefined)) {
+        void hydrateTeamAttendance(teamList);
+      }
 
       if (
         me.role === 'DEVELOPER' ||
@@ -506,6 +519,35 @@ export const DashboardPage: React.FC = () => {
     return { total: teams.length, male, female, other, offline, online };
   }, [teams]);
 
+  const [attendanceFilter, setAttendanceFilter] = useState<'ALL' | 'PRESENT' | 'ABSENT' | 'UNMARKED'>('ALL');
+  const [attendanceSearch, setAttendanceSearch] = useState('');
+  const [attendanceModeFilter, setAttendanceModeFilter] = useState<'All' | 'Offline' | 'Online'>('All');
+
+  const attendanceStats = useMemo(() => {
+    const present = teams.filter((t) => t.teamAttendance === 'PRESENT').length;
+    const absent = teams.filter((t) => t.teamAttendance === 'ABSENT').length;
+    const unmarked = teams.length - present - absent;
+    return { total: teams.length, present, absent, unmarked };
+  }, [teams]);
+
+  const filteredAttendanceTeams = useMemo(() => {
+    const q = attendanceSearch.trim().toLowerCase();
+    return teams.filter((t) => {
+      const att = t.teamAttendance || 'UNMARKED';
+      const matchesStatus = attendanceFilter === 'ALL' || att === attendanceFilter;
+      const matchesMode =
+        attendanceModeFilter === 'All' || (t.participationMode || 'Offline') === attendanceModeFilter;
+      const matchesQuery =
+        !q ||
+        t.teamId.toLowerCase().includes(q) ||
+        t.teamName.toLowerCase().includes(q) ||
+        t.fullName.toLowerCase().includes(q) ||
+        t.gmail.toLowerCase().includes(q) ||
+        t.mobileNumber.includes(q);
+      return matchesStatus && matchesMode && matchesQuery;
+    });
+  }, [teams, attendanceFilter, attendanceModeFilter, attendanceSearch]);
+
   const isDeveloper = currentUser?.role === 'DEVELOPER';
   const canManageTeams =
     currentUser?.role === 'DEVELOPER' || currentUser?.role === 'CO-ORDINATOR';
@@ -531,6 +573,42 @@ export const DashboardPage: React.FC = () => {
       setActiveTab('teams');
     }
   }, [currentUser, activeTab, isDeveloper, canViewExtendedModules, canViewProblems]);
+
+  const hydrateTeamAttendance = useCallback(async (teamList: RegisteredTeam[]) => {
+    const missing = teamList.filter((t) => t.teamAttendance === undefined);
+    if (missing.length === 0) return;
+    const detailsList = await Promise.all(
+      missing.map((t) => fetchTeamDetails(t.teamId).catch(() => null))
+    );
+    const byId = new Map<string, RegisteredTeam>();
+    detailsList.forEach((d) => {
+      if (!d) return;
+      byId.set(d.team.teamId, {
+        ...d.team,
+        memberCount: d.members.length,
+        memberPresentCount: d.members.filter((m) => m.attendance === 'PRESENT').length,
+        memberAbsentCount: d.members.filter((m) => m.attendance === 'ABSENT').length,
+      });
+    });
+    if (byId.size > 0) {
+      setTeams((prev) => prev.map((t) => byId.get(t.teamId) ?? t));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'attendance' && currentUser && currentUser.role !== 'TEAM_LEADER') {
+      void fetchTeams()
+        .then((teamList) => {
+          setTeams(teamList);
+          if (teamList.some((t) => t.teamAttendance === undefined)) {
+            void hydrateTeamAttendance(teamList);
+          }
+        })
+        .catch(() => {
+          // Ignore silent refresh error
+        });
+    }
+  }, [activeTab, currentUser, hydrateTeamAttendance]);
 
   const openCreateAdminModal = () => {
     setActionMsg(null);
@@ -1103,6 +1181,10 @@ export const DashboardPage: React.FC = () => {
       title: 'Registered Teams',
       subtitle: 'Live directory of TRINITY HACK team leaders synced with Turso.',
     },
+    attendance: {
+      title: 'Team Attendance',
+      subtitle: 'Displays all teams and shows which teams are Present, Absent, or Unmarked.',
+    },
     problems: {
       title: 'Problem Statements',
       subtitle: 'Create, edit, publish, and manage hackathon challenges synced live to the landing page.',
@@ -1621,6 +1703,30 @@ export const DashboardPage: React.FC = () => {
                 }`}
               >
                 {teams.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('attendance')}
+              className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                activeTab === 'attendance'
+                  ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                  : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <UserCheck className={`w-4 h-4 ${activeTab === 'attendance' ? 'text-[#2A6F5B]' : ''}`} />
+                Attendance
+              </span>
+              <span
+                className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                  activeTab === 'attendance'
+                    ? 'bg-[#E9F3EF] text-[#215747]'
+                    : 'bg-[#EFE9DE] text-[#635B52]'
+                }`}
+              >
+                {attendanceStats.present}/{teams.length}
               </span>
             </button>
 
@@ -2359,6 +2465,265 @@ export const DashboardPage: React.FC = () => {
                             </td>
                           </tr>
                         ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* TAB: TEAM ATTENDANCE */}
+          {activeTab === 'attendance' && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+                {[
+                  { label: 'Total Teams', value: attendanceStats.total, accent: 'bg-[#171412]', text: 'text-[#171412]' },
+                  { label: 'Team Present', value: attendanceStats.present, accent: 'bg-[#2A6F5B]', text: 'text-[#2A6F5B]' },
+                  { label: 'Team Absent', value: attendanceStats.absent, accent: 'bg-[#B83B20]', text: 'text-[#B83B20]' },
+                  { label: 'Unmarked', value: attendanceStats.unmarked, accent: 'bg-[#8C8275]', text: 'text-[#635B52]' },
+                ].map((k) => (
+                  <div key={k.label} className="paper-card rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-[#635B52] truncate">{k.label}</div>
+                      <div className={`font-display text-2xl font-bold mt-1 ${k.text}`}>
+                        {k.value}
+                      </div>
+                    </div>
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${k.accent}`} />
+                  </div>
+                ))}
+              </div>
+
+              <div className="paper-card rounded-2xl p-3 sm:p-3.5 flex flex-col xl:flex-row gap-2.5 sm:gap-3 items-stretch xl:items-center">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={attendanceSearch}
+                    onChange={(e) => setAttendanceSearch(e.target.value)}
+                    placeholder="Search by Team ID, Team Name, Leader, Gmail, or Mobile..."
+                    className="w-full pl-10 pr-4 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] placeholder:text-[#8C8275] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/25 focus:border-[#E85D3F]"
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0">
+                  <div className="grid grid-cols-4 sm:flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                    {(
+                      [
+                        { id: 'ALL', label: 'All' },
+                        { id: 'PRESENT', label: 'Present' },
+                        { id: 'ABSENT', label: 'Absent' },
+                        { id: 'UNMARKED', label: 'Unmarked' },
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setAttendanceFilter(st.id)}
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
+                          attendanceFilter === st.id
+                            ? st.id === 'PRESENT'
+                              ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                              : st.id === 'ABSENT'
+                                ? 'bg-[#B83B20] text-[#FFFDF9] shadow-2xs'
+                                : 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl">
+                    {(['All', 'Offline', 'Online'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setAttendanceModeFilter(m)}
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
+                          attendanceModeFilter === m
+                            ? 'bg-[#2A6F5B] text-[#FFFDF9] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412]'
+                        }`}
+                      >
+                        {m === 'All' ? 'All Modes' : m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {loadingTeams ? (
+                <div className="paper-card rounded-2xl p-12 text-center text-sm text-[#635B52]">
+                  Loading team attendance...
+                </div>
+              ) : filteredAttendanceTeams.length === 0 ? (
+                <div className="paper-card rounded-2xl p-12 text-center space-y-2">
+                  <div className="font-display font-bold text-lg text-[#171412]">
+                    No teams match this filter
+                  </div>
+                  <p className="text-xs text-[#635B52]">
+                    Adjust your search or attendance filter to view teams.
+                  </p>
+                </div>
+              ) : (
+                <div className="paper-card rounded-2xl overflow-hidden">
+                  {/* Mobile Card View */}
+                  <div className="md:hidden bg-[#F9F6F0]/70 p-3 space-y-3">
+                    {filteredAttendanceTeams.map((team, idx) => {
+                      const att: AttendanceStatus = team.teamAttendance || 'UNMARKED';
+                      const totalPeople = 1 + (team.memberCount ?? 0);
+                      const presentPeople =
+                        (team.leaderAttendance === 'PRESENT' ? 1 : 0) +
+                        (team.memberPresentCount ?? 0);
+
+                      return (
+                        <div
+                          key={team.teamId}
+                          className="rounded-2xl bg-[#FFFDF9] border border-[#E4DDD0] p-4 shadow-2xs space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono-code text-[11px] font-semibold text-[#8C8275]">
+                                #{String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-0.5 rounded-md border border-[#F3D2C9]">
+                                {team.teamId}
+                              </span>
+                            </div>
+                            <span
+                              className={`font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                att === 'PRESENT'
+                                  ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  : att === 'ABSENT'
+                                    ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                    : 'bg-[#F4EFE6] border-[#E4DDD0] text-[#635B52]'
+                              }`}
+                            >
+                              {att === 'PRESENT'
+                                ? 'Team Present'
+                                : att === 'ABSENT'
+                                  ? 'Team Absent'
+                                  : 'Unmarked'}
+                            </span>
+                          </div>
+
+                          <div>
+                            <div className="font-display font-bold text-base text-[#171412]">
+                              {team.teamName}
+                            </div>
+                            <div className="text-xs font-medium text-[#635B52] mt-0.5">
+                              Leader: <strong className="text-[#171412]">{team.fullName}</strong>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px]">
+                              <span className="font-mono-code px-2 py-0.5 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412]">
+                                {presentPeople} / {totalPeople} Members Present
+                              </span>
+                              <span className="font-mono-code text-[#8C8275]">
+                                {team.participationMode || 'Offline'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="pt-2.5 border-t border-[#EFE9DE]/80 flex items-center justify-end">
+                            <a
+                              href={`#team-attendance/${encodeURIComponent(team.teamId)}`}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors whitespace-nowrap"
+                            >
+                              View Details &rarr;
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-205">
+                      <thead>
+                        <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                          <th className="py-3.5 px-4 w-14">S.No</th>
+                          <th className="py-3.5 px-4 w-36">Team ID</th>
+                          <th className="py-3.5 px-4">Team Name</th>
+                          <th className="py-3.5 px-4">Team Leader</th>
+                          <th className="py-3.5 px-4 w-24">Mode</th>
+                          <th className="py-3.5 px-4 w-36">Team Status</th>
+                          <th className="py-3.5 px-4 w-32">Individual</th>
+                          <th className="py-3.5 px-4 w-32 text-right">Details</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EFE9DE] text-sm">
+                        {filteredAttendanceTeams.map((team, idx) => {
+                          const att: AttendanceStatus = team.teamAttendance || 'UNMARKED';
+                          const totalPeople = 1 + (team.memberCount ?? 0);
+                          const presentPeople =
+                            (team.leaderAttendance === 'PRESENT' ? 1 : 0) +
+                            (team.memberPresentCount ?? 0);
+
+                          return (
+                            <tr key={team.teamId} className="hover:bg-[#FAF7F2] transition-colors">
+                              <td className="py-3.5 px-4 font-mono-code text-xs font-semibold text-[#8C8275]">
+                                {String(idx + 1).padStart(2, '0')}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-1 rounded-md border border-[#F3D2C9] whitespace-nowrap inline-block">
+                                  {team.teamId}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 font-display font-bold text-[#171412]">
+                                {team.teamName}
+                              </td>
+                              <td className="py-3.5 px-4 font-medium text-[#171412]">
+                                <div>{team.fullName}</div>
+                                <div className="font-mono-code text-[11px] text-[#8C8275]">
+                                  +91 {team.mobileNumber}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <span
+                                  className={`font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                    team.participationMode === 'Online'
+                                      ? 'bg-[#EBF0FA] border-[#D4DFEE] text-[#1E4193]'
+                                      : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  }`}
+                                >
+                                  {team.participationMode || 'Offline'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span
+                                  className={`font-mono-code text-[11px] font-bold px-2.5 py-1 rounded-full border inline-block ${
+                                    att === 'PRESENT'
+                                      ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                      : att === 'ABSENT'
+                                        ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                        : 'bg-[#F4EFE6] border-[#E4DDD0] text-[#635B52]'
+                                  }`}
+                                >
+                                  {att === 'PRESENT'
+                                    ? 'Team Present'
+                                    : att === 'ABSENT'
+                                      ? 'Team Absent'
+                                      : 'Unmarked'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 font-mono-code text-xs font-semibold text-[#171412] whitespace-nowrap">
+                                {presentPeople} / {totalPeople} Present
+                              </td>
+                              <td className="py-3.5 px-4 text-right">
+                                <a
+                                  href={`#team-attendance/${encodeURIComponent(team.teamId)}`}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-[11px] font-semibold transition-colors whitespace-nowrap"
+                                >
+                                  View Details &rarr;
+                                </a>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

@@ -349,10 +349,15 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       if (actor.role === 'TEAM_LEADER' && actor.teamId) {
         const results = await dbExecute([
           {
-            sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
-                         registration_type, college_name, course_type, department_code,
-                         role_designation, organization_name, participation_mode, created_at
-                  FROM registered_teams WHERE team_id = ?`,
+            sql: `SELECT rt.id, rt.team_id, rt.team_name, rt.full_name, rt.gmail, rt.gender, rt.mobile_number,
+                         rt.registration_type, rt.college_name, rt.course_type, rt.department_code,
+                         rt.role_designation, rt.organization_name, rt.participation_mode,
+                         rt.team_attendance, rt.leader_attendance, rt.attendance_updated_at, rt.attendance_updated_by,
+                         COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id), 0) AS member_count,
+                         COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'PRESENT'), 0) AS member_present_count,
+                         COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'ABSENT'), 0) AS member_absent_count,
+                         rt.created_at
+                  FROM registered_teams rt WHERE rt.team_id = ?`,
             args: [{ type: 'text', value: actor.teamId }],
           },
         ]);
@@ -371,6 +376,13 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           roleDesignation: String(r.role_designation ?? ''),
           organizationName: String(r.organization_name ?? ''),
           participationMode: String(r.participation_mode || 'Offline'),
+          teamAttendance: String(r.team_attendance || 'UNMARKED'),
+          leaderAttendance: String(r.leader_attendance || 'UNMARKED'),
+          attendanceUpdatedAt: String(r.attendance_updated_at ?? ''),
+          attendanceUpdatedBy: String(r.attendance_updated_by ?? ''),
+          memberCount: Number(r.member_count ?? 0),
+          memberPresentCount: Number(r.member_present_count ?? 0),
+          memberAbsentCount: Number(r.member_absent_count ?? 0),
           createdAt: String(r.created_at),
         }));
         sendJson(res, 200, { teams });
@@ -382,10 +394,15 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
       const results = await dbExecute([
-        `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
-                registration_type, college_name, course_type, department_code,
-                role_designation, organization_name, participation_mode, created_at
-         FROM registered_teams ORDER BY id DESC`,
+        `SELECT rt.id, rt.team_id, rt.team_name, rt.full_name, rt.gmail, rt.gender, rt.mobile_number,
+                rt.registration_type, rt.college_name, rt.course_type, rt.department_code,
+                rt.role_designation, rt.organization_name, rt.participation_mode,
+                rt.team_attendance, rt.leader_attendance, rt.attendance_updated_at, rt.attendance_updated_by,
+                COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id), 0) AS member_count,
+                COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'PRESENT'), 0) AS member_present_count,
+                COALESCE((SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = rt.team_id AND tm.attendance = 'ABSENT'), 0) AS member_absent_count,
+                rt.created_at
+         FROM registered_teams rt ORDER BY rt.id DESC`,
       ]);
       const teams = mapRows(results[0]).map((r) => ({
         id: Number(r.id),
@@ -402,6 +419,13 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         roleDesignation: String(r.role_designation ?? ''),
         organizationName: String(r.organization_name ?? ''),
         participationMode: String(r.participation_mode || 'Offline'),
+        teamAttendance: String(r.team_attendance || 'UNMARKED'),
+        leaderAttendance: String(r.leader_attendance || 'UNMARKED'),
+        attendanceUpdatedAt: String(r.attendance_updated_at ?? ''),
+        attendanceUpdatedBy: String(r.attendance_updated_by ?? ''),
+        memberCount: Number(r.member_count ?? 0),
+        memberPresentCount: Number(r.member_present_count ?? 0),
+        memberAbsentCount: Number(r.member_absent_count ?? 0),
         createdAt: String(r.created_at),
       }));
       sendJson(res, 200, { teams });
@@ -1818,6 +1842,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         phone: String(m.phone ?? ''),
         department: String(m.department ?? ''),
         roleInTeam: String(m.role_in_team ?? 'Member'),
+        attendance: (String(m.attendance || 'UNMARKED') as 'UNMARKED' | 'PRESENT' | 'ABSENT'),
         createdAt: String(m.created_at),
       }));
 
@@ -2607,12 +2632,14 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         {
           sql: `SELECT id, team_id, team_name, full_name, gmail, gender, mobile_number,
                        registration_type, college_name, course_type, department_code,
-                       role_designation, organization_name, created_at
+                       role_designation, organization_name, participation_mode,
+                       team_attendance, leader_attendance, attendance_updated_at, attendance_updated_by,
+                       created_at
                 FROM registered_teams WHERE team_id = ?`,
           args: [{ type: 'text', value: requestedTeamId }],
         },
         {
-          sql: `SELECT id, team_id, full_name, roll_number, email, phone, department, role_in_team, created_at
+          sql: `SELECT id, team_id, full_name, roll_number, email, phone, department, role_in_team, attendance, created_at
                 FROM team_members WHERE team_id = ? ORDER BY id ASC`,
           args: [{ type: 'text', value: requestedTeamId }],
         },
@@ -2639,6 +2666,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         phone: String(m.phone ?? ''),
         department: String(m.department ?? ''),
         roleInTeam: String(m.role_in_team ?? 'Member'),
+        attendance: (String(m.attendance || 'UNMARKED') as 'UNMARKED' | 'PRESENT' | 'ABSENT'),
         createdAt: String(m.created_at),
       }));
 
@@ -2693,11 +2721,144 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           departmentCode: String(teamRow.department_code ?? ''),
           roleDesignation: String(teamRow.role_designation ?? ''),
           organizationName: String(teamRow.organization_name ?? ''),
+          participationMode: String(teamRow.participation_mode || 'Offline'),
+          teamAttendance: (String(teamRow.team_attendance || 'UNMARKED') as 'UNMARKED' | 'PRESENT' | 'ABSENT'),
+          leaderAttendance: (String(teamRow.leader_attendance || 'UNMARKED') as 'UNMARKED' | 'PRESENT' | 'ABSENT'),
+          attendanceUpdatedAt: String(teamRow.attendance_updated_at ?? ''),
+          attendanceUpdatedBy: String(teamRow.attendance_updated_by ?? ''),
           createdAt: String(teamRow.created_at),
         },
         members,
         submission,
         problemStatement,
+      });
+      return;
+    }
+
+    // Admin / Developer / SPOC: Update team & individual member attendance
+    if (
+      (req.method === 'PATCH' || req.method === 'POST') &&
+      /^\/api\/teams\/[^/]+\/attendance$/.test(pathname)
+    ) {
+      const actor = await authenticateRequest(req);
+      if (!actor) {
+        sendJson(res, 401, { error: 'Unauthorized: Please sign in.' });
+        return;
+      }
+      if (!isAdminOrDev(actor.role) && actor.role !== 'SPOC') {
+        sendJson(res, 403, { error: 'Forbidden: Only admins or coordinators can mark attendance.' });
+        return;
+      }
+
+      const targetTeamId = decodeURIComponent(pathname.split('/')[3] || '').trim();
+      const existingRes = await dbExecute([
+        {
+          sql: `SELECT team_id, team_name, team_attendance, leader_attendance FROM registered_teams WHERE team_id = ?`,
+          args: [{ type: 'text', value: targetTeamId }],
+        },
+      ]);
+      const existingTeam = mapRows(existingRes[0])[0];
+      if (!existingTeam) {
+        sendJson(res, 404, { error: 'Team not found.' });
+        return;
+      }
+
+      const body = await readBody(req);
+      const validStates = new Set(['UNMARKED', 'PRESENT', 'ABSENT']);
+      const normalizeAttendance = (val: unknown): 'UNMARKED' | 'PRESENT' | 'ABSENT' | null => {
+        if (val === undefined || val === null) return null;
+        const s = String(val).trim().toUpperCase();
+        return validStates.has(s) ? (s as 'UNMARKED' | 'PRESENT' | 'ABSENT') : null;
+      };
+
+      const nextTeamAtt =
+        body.teamAttendance !== undefined
+          ? normalizeAttendance(body.teamAttendance)
+          : (String(existingTeam.team_attendance || 'UNMARKED') as 'UNMARKED' | 'PRESENT' | 'ABSENT');
+      const nextLeaderAtt =
+        body.leaderAttendance !== undefined
+          ? normalizeAttendance(body.leaderAttendance)
+          : (String(existingTeam.leader_attendance || 'UNMARKED') as 'UNMARKED' | 'PRESENT' | 'ABSENT');
+
+      if (!nextTeamAtt || !nextLeaderAtt) {
+        sendJson(res, 400, { error: 'Invalid attendance status. Use PRESENT, ABSENT, or UNMARKED.' });
+        return;
+      }
+
+      const memberUpdates: Array<{ memberId: number; attendance: 'UNMARKED' | 'PRESENT' | 'ABSENT' }> = [];
+      if (Array.isArray(body.memberAttendances)) {
+        for (const item of body.memberAttendances) {
+          const memberId = Number(item?.memberId);
+          const att = normalizeAttendance(item?.attendance);
+          if (!Number.isInteger(memberId) || memberId <= 0 || !att) {
+            sendJson(res, 400, { error: 'Invalid member attendance entry.' });
+            return;
+          }
+          memberUpdates.push({ memberId, attendance: att });
+        }
+      }
+
+      const updatingIndividual =
+        body.leaderAttendance !== undefined || memberUpdates.length > 0;
+      if (updatingIndividual && nextTeamAtt !== 'PRESENT') {
+        sendJson(res, 400, {
+          error: 'Individual attendance can only be updated when Team Attendance Status is Team Present.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const statements: Array<{
+        sql: string;
+        args: Array<{ type: 'text' | 'integer'; value: string }>;
+      }> = [
+        {
+          sql: `UPDATE registered_teams
+                SET team_attendance = ?,
+                    leader_attendance = ?,
+                    attendance_updated_at = ?,
+                    attendance_updated_by = ?
+                WHERE team_id = ?`,
+          args: [
+            { type: 'text', value: nextTeamAtt },
+            { type: 'text', value: nextLeaderAtt },
+            { type: 'text', value: now },
+            { type: 'text', value: actor.email },
+            { type: 'text', value: targetTeamId },
+          ],
+        },
+      ];
+
+      for (const mu of memberUpdates) {
+        statements.push({
+          sql: `UPDATE team_members SET attendance = ? WHERE id = ? AND team_id = ?`,
+          args: [
+            { type: 'text', value: mu.attendance },
+            { type: 'integer', value: String(mu.memberId) },
+            { type: 'text', value: targetTeamId },
+          ],
+        });
+      }
+
+      await dbExecute(statements);
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'UPDATE_TEAM_ATTENDANCE',
+        target: targetTeamId,
+        details: `Updated attendance for ${String(existingTeam.team_name)} (Team: ${nextTeamAtt}, Leader: ${nextLeaderAtt}${
+          memberUpdates.length > 0 ? `, ${memberUpdates.length} member(s)` : ''
+        }).`,
+      });
+
+      sendJson(res, 200, {
+        ok: true,
+        teamAttendance: nextTeamAtt,
+        leaderAttendance: nextLeaderAtt,
+        attendanceUpdatedAt: now,
+        attendanceUpdatedBy: actor.email,
       });
       return;
     }

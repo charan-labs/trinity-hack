@@ -15,6 +15,7 @@ import { ContactSection } from './components/ContactSection';
 import { LoginPage } from './components/LoginPage';
 import { RegistrationPage } from './components/RegistrationPage';
 import { DashboardPage } from './components/DashboardPage';
+import { TeamAttendancePage } from './components/TeamAttendancePage';
 import { TeamDetailsPage } from './components/TeamDetailsPage';
 import { Footer } from './components/Footer';
 import { ScrollToTopButton } from './components/ScrollToTopButton';
@@ -40,7 +41,7 @@ const VALID_PAGES = new Set([
 function getPageFromHash(): string {
   const raw = window.location.hash.replace(/^#\/?/, '').trim();
   const lower = raw.toLowerCase();
-  if (lower.startsWith('team-details/')) return raw;
+  if (lower.startsWith('team-details/') || lower.startsWith('team-attendance/')) return raw;
   if (lower === 'about') return 'process-flow';
   return VALID_PAGES.has(lower) ? lower : 'home';
 }
@@ -51,11 +52,12 @@ export const App: React.FC = () => {
 
   const navigateTo = useCallback((pageId: string) => {
     const lower = pageId.toLowerCase();
-    const next = lower.startsWith('team-details/')
-      ? pageId
-      : VALID_PAGES.has(lower)
-      ? lower
-      : 'home';
+    const next =
+      lower.startsWith('team-details/') || lower.startsWith('team-attendance/')
+        ? pageId
+        : VALID_PAGES.has(lower)
+        ? lower
+        : 'home';
     setActivePage(next);
     if (window.location.hash !== `#${next}`) {
       window.history.pushState(null, '', `#${next}`);
@@ -81,7 +83,7 @@ export const App: React.FC = () => {
       const rawTarget = rawHref.replace(/^#\/?/, '').trim();
       const targetId = rawTarget.toLowerCase();
       const resolvedId = targetId === 'about' ? 'process-flow' : targetId;
-      if (targetId.startsWith('team-details/')) {
+      if (targetId.startsWith('team-details/') || targetId.startsWith('team-attendance/')) {
         e.preventDefault();
         navigateTo(rawTarget);
       } else if (VALID_PAGES.has(resolvedId)) {
@@ -104,6 +106,10 @@ export const App: React.FC = () => {
     if (activePage.toLowerCase().startsWith('team-details/')) {
       const teamId = decodeURIComponent(activePage.slice('team-details/'.length));
       return <TeamDetailsPage teamId={teamId} />;
+    }
+    if (activePage.toLowerCase().startsWith('team-attendance/')) {
+      const teamId = decodeURIComponent(activePage.slice('team-attendance/'.length));
+      return <TeamAttendancePage teamId={teamId} />;
     }
     switch (activePage) {
       case 'process-flow':
@@ -145,7 +151,9 @@ export const App: React.FC = () => {
   };
 
   const isDashboard =
-    activePage === 'dashboard' || activePage.toLowerCase().startsWith('team-details/');
+    activePage === 'dashboard' ||
+    activePage.toLowerCase().startsWith('team-details/') ||
+    activePage.toLowerCase().startsWith('team-attendance/');
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F9F6F0] text-[#171412]">

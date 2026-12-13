@@ -122,6 +122,10 @@ export async function ensureSchema(): Promise<void> {
       role_designation TEXT NOT NULL DEFAULT '',
       organization_name TEXT NOT NULL DEFAULT '',
       participation_mode TEXT NOT NULL DEFAULT 'Offline',
+      team_attendance TEXT NOT NULL DEFAULT 'UNMARKED',
+      leader_attendance TEXT NOT NULL DEFAULT 'UNMARKED',
+      attendance_updated_at TEXT NOT NULL DEFAULT '',
+      attendance_updated_by TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS team_members (
@@ -133,6 +137,7 @@ export async function ensureSchema(): Promise<void> {
       phone TEXT NOT NULL DEFAULT '',
       department TEXT NOT NULL DEFAULT '',
       role_in_team TEXT NOT NULL DEFAULT 'Member',
+      attendance TEXT NOT NULL DEFAULT 'UNMARKED',
       created_at TEXT NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS project_submissions (
@@ -267,6 +272,11 @@ export async function ensureSchema(): Promise<void> {
     `ALTER TABLE registered_teams ADD COLUMN role_designation TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE registered_teams ADD COLUMN organization_name TEXT NOT NULL DEFAULT ''`,
     `ALTER TABLE registered_teams ADD COLUMN participation_mode TEXT NOT NULL DEFAULT 'Offline'`,
+    `ALTER TABLE registered_teams ADD COLUMN team_attendance TEXT NOT NULL DEFAULT 'UNMARKED'`,
+    `ALTER TABLE registered_teams ADD COLUMN leader_attendance TEXT NOT NULL DEFAULT 'UNMARKED'`,
+    `ALTER TABLE registered_teams ADD COLUMN attendance_updated_at TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE registered_teams ADD COLUMN attendance_updated_by TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE team_members ADD COLUMN attendance TEXT NOT NULL DEFAULT 'UNMARKED'`,
   ];
   for (const sql of teamAlterColumns) {
     try {

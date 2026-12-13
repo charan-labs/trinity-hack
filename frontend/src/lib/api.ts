@@ -35,6 +35,13 @@ export interface RegisteredTeam {
   roleDesignation?: string;
   organizationName?: string;
   participationMode?: 'Offline' | 'Online';
+  teamAttendance?: 'UNMARKED' | 'PRESENT' | 'ABSENT';
+  leaderAttendance?: 'UNMARKED' | 'PRESENT' | 'ABSENT';
+  attendanceUpdatedAt?: string;
+  attendanceUpdatedBy?: string;
+  memberCount?: number;
+  memberPresentCount?: number;
+  memberAbsentCount?: number;
   createdAt: string;
 }
 
@@ -407,6 +414,8 @@ export async function deleteProblemStatement(id: number): Promise<void> {
   });
 }
 
+export type AttendanceStatus = 'UNMARKED' | 'PRESENT' | 'ABSENT';
+
 export interface TeamMemberRecord {
   id: number;
   teamId: string;
@@ -416,6 +425,7 @@ export interface TeamMemberRecord {
   phone: string;
   department: string;
   roleInTeam: string;
+  attendance?: AttendanceStatus;
   createdAt: string;
 }
 
@@ -519,7 +529,12 @@ export async function fetchPublicPptxSubmissions(): Promise<PublicPptxSubmission
 }
 
 export interface TeamDetailsResponse {
-  team: RegisteredTeam;
+  team: RegisteredTeam & {
+    teamAttendance?: AttendanceStatus;
+    leaderAttendance?: AttendanceStatus;
+    attendanceUpdatedAt?: string;
+    attendanceUpdatedBy?: string;
+  };
   members: TeamMemberRecord[];
   submission: ProjectSubmissionRecord | null;
   problemStatement: ProblemStatementRecord | null;
@@ -527,6 +542,26 @@ export interface TeamDetailsResponse {
 
 export async function fetchTeamDetails(teamId: string): Promise<TeamDetailsResponse> {
   return apiFetch<TeamDetailsResponse>(`/api/teams/${encodeURIComponent(teamId)}/details`);
+}
+
+export async function updateTeamAttendance(
+  teamId: string,
+  payload: {
+    teamAttendance?: AttendanceStatus;
+    leaderAttendance?: AttendanceStatus;
+    memberAttendances?: Array<{ memberId: number; attendance: AttendanceStatus }>;
+  }
+): Promise<{
+  ok: boolean;
+  teamAttendance: AttendanceStatus;
+  leaderAttendance: AttendanceStatus;
+  attendanceUpdatedAt: string;
+  attendanceUpdatedBy: string;
+}> {
+  return apiFetch(`/api/teams/${encodeURIComponent(teamId)}/attendance`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
 }
 
 export interface AcademicOption {
