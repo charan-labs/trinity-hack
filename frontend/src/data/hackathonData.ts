@@ -51,7 +51,7 @@ export const KEY_HIGHLIGHTS: KeyHighlight[] = [
   {
     label: 'Development Window',
     value: '4 Weeks',
-    detail: 'One-month solution incubation (Dec 15, 2026 – Jan 14, 2027)',
+    detail: 'Solution incubation & build sprint (Dec 26, 2026 – Mid Jan 2027)',
   },
   {
     label: 'Grand Finale',
@@ -64,7 +64,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
   {
     id: 'ann-1',
     title: 'Inauguration & Problem Statement Release',
-    date: 'Dec 15, 2026',
+    date: 'Dec 26, 2026',
     tag: 'Urgent',
     summary:
       'Original institutional and industry problem statements unveiled at Trinity College of Engineering & Technology, Peddapalli.',
@@ -72,7 +72,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
   {
     id: 'ann-2',
     title: 'Registration Phase & Team Roster Lock',
-    date: 'Dec 15 – Jan',
+    date: 'Dec 26, 2026',
     tag: 'New',
     summary:
       'Multidisciplinary teams of 3 to 6 members from accredited engineering institutions can register under one Team Leader.',
@@ -138,7 +138,7 @@ export const PROCESS_FLOW: ProcessStep[] = [
   {
     step: 1,
     title: 'Stage 1: Launch',
-    timeframe: '15 Dec 2026',
+    timeframe: '26 Dec 2026',
     description:
       'Inauguration at Trinity College (Peddapalli). Original problem statements unveiled and multidisciplinary teams of 3–6 members formed.',
     deliverable: 'Confirmed Team Rosters',
@@ -146,7 +146,7 @@ export const PROCESS_FLOW: ProcessStep[] = [
   {
     step: 2,
     title: 'Stage 2: Develop',
-    timeframe: '15 Dec – 14 Jan',
+    timeframe: 'Dec 26 – Mid Jan',
     description:
       '4-week (30-day) solution incubation across Scoping, Architecture, Validation, and Submission readiness.',
     deliverable: '1-Month Build & Design Package',
@@ -441,7 +441,7 @@ export const IMPLEMENTATION_MILESTONES: ImplementationMilestone[] = [
   {
     phase: 'Phase 01',
     title: 'One-Month Solution Development',
-    timeline: '15 Dec 2026 – 14 Jan 2027',
+    timeline: '26 Dec 2026 – Mid Jan 2027',
     status: 'Active',
     guidelines: [
       'Week 1 (Scoping): Define problem need, user personas, and operational gap.',
@@ -496,7 +496,7 @@ export const FAQS: FaqItem[] = [
     category: 'Registration',
     question: 'When do registrations and solution development begin?',
     answer:
-      'Inauguration and problem statement release take place on 15 December 2026. Registrations run from 15 December 2026 to early January 2027, alongside the 4-week solution development window (15 Dec 2026 – 14 Jan 2027).',
+      'Inauguration and problem statement release take place on 26 December 2026, alongside registration and team roster lock. Solution development runs from 26 December 2026 to Mid January 2027, followed by Hybrid Preliminary Screening in Mid Jan 2027 and the 24-Hour Offline Grand Finale & Tech Fest in Late Jan 2027.',
   },
   {
     id: 'faq-4',

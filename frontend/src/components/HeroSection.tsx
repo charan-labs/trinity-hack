@@ -65,11 +65,10 @@ const LANDING_DOMAINS = [
 ];
 
 const MASTER_DATES = [
-  { date: '15 Dec 2026', label: 'Inauguration & Problem Release' },
-  { date: '15 Dec – Early Jan', label: 'Registration & Roster Lock' },
-  { date: '15 Dec – 14 Jan', label: '4-Week Solution Incubation' },
-  { date: 'Mid–Late Jan 2027', label: 'Hybrid Screening (10-Min Pitch)' },
-  { date: 'Late Jan – Feb 2027', label: 'Top 20 24h Finale & Tech Fest' },
+  { date: 'Dec 26, 2026', label: 'Inauguration & Problem Statement Release' },
+  { date: 'Dec 26, 2026', label: 'Registration Phase & Team Roster Lock' },
+  { date: 'Mid Jan 2027', label: 'Hybrid Preliminary Screening (10-Min Pitch)' },
+  { date: 'Late Jan 2027', label: '24-Hour Offline Grand Finale & Tech Fest' },
 ];
 
 const PATRONS = [
@@ -308,7 +307,7 @@ export const HeroSection: React.FC = () => {
             {[
               { value: '100–150', label: 'Inter-College Teams', sub: '3–6 members per squad' },
               { value: '3 Panels', label: 'Dedicated Domains', sub: 'AI/SW, Hardware/IoT, Social' },
-              { value: '4 Weeks', label: 'Incubation Window', sub: 'Dec 15 – Jan 14 build cycle' },
+              { value: '4 Weeks', label: 'Incubation Window', sub: 'Dec 26 – Mid Jan build cycle' },
               { value: 'Top 20', label: '24h Offline Finale', sub: 'Live demo & Tech Fest expo' },
             ].map((stat, i) => (
               <div key={stat.label} className={i > 0 ? 'pt-4 sm:pt-0 sm:pl-6' : ''}>

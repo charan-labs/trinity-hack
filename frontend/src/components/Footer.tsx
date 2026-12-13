@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ExternalLink, Globe, Mail, MapPin, Phone } from 'lucide-react';
+import { Code2, ExternalLink, Globe, Mail, MapPin, Phone } from 'lucide-react';
 import { INSTITUTION_INFO } from '../data/hackathonData';
 
 const HACKATHON_LINKS = [
@@ -222,22 +222,25 @@ export const Footer: React.FC = () => {
           </nav>
         </div>
 
-        {/* Bottom Copyright, Developer & Vision */}
-        <div className="pt-6 border-t border-[#E4DDD0] flex flex-col lg:flex-row items-center justify-between gap-3 text-xs text-[#8C8275]">
-          <p>&copy; 2026 Trinity College of Engineering &amp; Technology, Peddapalli. All rights reserved.</p>
-          <p className="text-[#635B52]">
-            Developed by{' '}
-            <a
-              href="https://saivortex.web.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-[#171412] hover:text-[#E85D3F] transition-colors"
-            >
-              Saicharan Bhuthkuri
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </p>
-          <p className="font-medium text-[#635B52] text-center lg:text-right">{INSTITUTION_INFO.vision}</p>
+        {/* Bottom Copyright, Vision & Developer */}
+        <div className="pt-6 pb-10 lg:pb-0 border-t border-[#E4DDD0] flex flex-col lg:flex-row items-center justify-between gap-3.5 text-xs text-[#8C8275] text-center lg:text-left">
+          <div className="space-y-1">
+            <p className="text-[#635B52] font-medium">
+              &copy; 2026 Trinity College of Engineering &amp; Technology, Peddapalli. All rights reserved.
+            </p>
+            <p className="text-[11px] italic text-[#8C8275]">{INSTITUTION_INFO.vision}</p>
+          </div>
+          <a
+            href="https://saivortex.web.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] hover:border-[#E85D3F] shadow-2xs text-[#635B52] hover:text-[#171412] transition-all shrink-0"
+          >
+            <Code2 className="w-3.5 h-3.5 text-[#2A6F5B]" />
+            <span>Developed by</span>
+            <strong className="font-semibold text-[#171412]">Saicharan Bhuthkuri</strong>
+            <ExternalLink className="w-3 h-3 text-[#E85D3F]" />
+          </a>
         </div>
       </div>
     </footer>

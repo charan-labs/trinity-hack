@@ -29,7 +29,7 @@ export const ProcessFlowPage: React.FC = () => {
             </h1>
             <p className="text-[#635B52] mt-3 text-base leading-relaxed">
               Each stage produces a defined milestone deliverable that feeds directly into the next
-              phase—from Launch on 15 December 2026 to the Tech Fest Showcase in February 2027.
+              phase—from Launch on 26 December 2026 to the 24-Hour Offline Grand Finale &amp; Tech Fest in Late January 2027.
             </p>
           </div>
           <span className="font-mono-code text-xs font-semibold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-3.5 py-1.5 rounded-full self-start lg:self-auto">
@@ -111,7 +111,7 @@ export const ProcessFlowPage: React.FC = () => {
         <div className="paper-card rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <h3 className="font-display font-bold text-[#171412] text-base">
-              Ready for Stage 01: Launch on 15 December 2026?
+              Ready for Stage 01: Launch on 26 December 2026?
             </h3>
             <p className="text-xs text-[#635B52] mt-0.5">
               Review registration rules (3&ndash;6 members) or browse domain problem statements.

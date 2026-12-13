@@ -44,7 +44,7 @@ export const ImplementationSection: React.FC = () => {
               <div className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#8C8275]">
                 Sprint Window
               </div>
-              <div className="text-xs font-bold text-[#171412]">Dec 15, 2026 &ndash; Feb 20, 2027</div>
+              <div className="text-xs font-bold text-[#171412]">Dec 26, 2026 &ndash; Late Jan 2027</div>
             </div>
           </div>
         </div>

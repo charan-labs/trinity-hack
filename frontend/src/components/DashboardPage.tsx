@@ -5266,7 +5266,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
                       disabled={!canManageTeams}
                       value={heroPulse.eyebrow}
                       onChange={(e) => setHeroPulse((p) => ({ ...p, eyebrow: e.target.value }))}
-                      placeholder="DEC 15, 2026 • PEDDAPALLI"
+                      placeholder="DEC 26, 2026 • PEDDAPALLI"
                       className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] disabled:opacity-70"
                     />
                   </div>
@@ -5344,7 +5344,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
                       onChange={(e) =>
                         setHeroPulse((p) => ({ ...p, countdownDateLabel: e.target.value }))
                       }
-                      placeholder="15 Dec 2026"
+                      placeholder="26 Dec 2026"
                       className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] disabled:opacity-70"
                     />
                   </div>
