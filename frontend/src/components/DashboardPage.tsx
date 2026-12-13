@@ -859,6 +859,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
       setActiveTab('teams');
     } else if (
       (activeTab === 'admins' ||
+        activeTab === 'attendance' ||
         activeTab === 'shortlist' ||
         activeTab === 'options' ||
         activeTab === 'pptx' ||
@@ -2102,29 +2103,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('attendance')}
-              className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'attendance'
-                  ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                  : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <UserCheck className={`w-4 h-4 ${activeTab === 'attendance' ? 'text-[#2A6F5B]' : ''}`} />
-                Attendance
-              </span>
-              <span
-                className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+            {canViewExtendedModules && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('attendance')}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
                   activeTab === 'attendance'
-                    ? 'bg-[#E9F3EF] text-[#215747]'
-                    : 'bg-[#EFE9DE] text-[#635B52]'
+                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
                 }`}
               >
-                {attendanceStats.present}/{teams.length}
-              </span>
-            </button>
+                <span className="flex items-center gap-2.5">
+                  <UserCheck className={`w-4 h-4 ${activeTab === 'attendance' ? 'text-[#2A6F5B]' : ''}`} />
+                  Attendance
+                </span>
+                <span
+                  className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                    activeTab === 'attendance'
+                      ? 'bg-[#E9F3EF] text-[#215747]'
+                      : 'bg-[#EFE9DE] text-[#635B52]'
+                  }`}
+                >
+                  {attendanceStats.present}/{teams.length}
+                </span>
+              </button>
+            )}
 
             {canViewExtendedModules && (
               <button
@@ -2930,7 +2933,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ urlDashboardToken 
           )}
 
           {/* TAB: TEAM ATTENDANCE */}
-          {activeTab === 'attendance' && (
+          {activeTab === 'attendance' && canViewExtendedModules && (
             <>
               {/* Start / Close Attendance Control */}
               <div className="paper-card rounded-2xl p-4 sm:p-5 space-y-2.5">
