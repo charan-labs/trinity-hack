@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Award,
   CheckCircle2,
-  Download,
   Edit3,
   ExternalLink,
   FileText,
@@ -24,17 +22,13 @@ import {
   addTeamMember,
   AuthUser,
   deleteTeamMember,
-  downloadCertificatePdf,
-  downloadCertificatePptx,
   fetchPublicProblemStatements,
   fetchRegistrationOptions,
   fetchSubmissionPdfBlob,
-  fetchTeamCertificates,
   fetchTeamProfile,
   fetchTeams,
   ProblemStatementRecord,
   ProjectSubmissionRecord,
-  PublishedCertificateRecord,
   RegisteredTeam,
   saveProjectSubmission,
   TeamMemberInput,
@@ -42,7 +36,7 @@ import {
   updateTeamMember,
 } from '../lib/api';
 
-type StudentTab = 'team' | 'submission' | 'certificates';
+type StudentTab = 'team' | 'submission';
 
 interface StudentDashboardProps {
   currentUser: AuthUser;
@@ -92,13 +86,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [pdfFileSize, setPdfFileSize] = useState(0);
   const [savingSubmission, setSavingSubmission] = useState(false);
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
-  const [certificates, setCertificates] = useState<PublishedCertificateRecord[]>([]);
 
   const loadStudentData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [profile, psRes, regOpts, certs] = await Promise.all([
+      const [profile, psRes, regOpts] = await Promise.all([
         fetchTeamProfile(),
         fetchPublicProblemStatements().catch(() => ({
           items: [],
@@ -111,12 +104,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           departments: [],
           teamRoles: [],
         })),
-        fetchTeamCertificates().catch(() => [] as PublishedCertificateRecord[]),
       ]);
       setTeam(profile.team);
       setMembers(Array.isArray(profile.members) ? profile.members : []);
       setSubmission(profile.submission);
-      setCertificates(Array.isArray(certs) ? certs : []);
       setPublishedProblems(Array.isArray(psRes.items) ? psRes.items : []);
       const roles = Array.isArray(regOpts.teamRoles)
         ? regOpts.teamRoles.map((r) => r.value).filter(Boolean)
@@ -440,10 +431,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       title: 'Project Submission',
       subtitle: 'Select a published Problem Statement, describe your solution, and upload your PDF.',
     },
-    certificates: {
-      title: 'Team Certificates',
-      subtitle: 'View and download personalized certificates published for your team.',
-    },
   };
 
   return (
@@ -527,30 +514,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 }`}
               >
                 {submission ? 'Done' : 'Open'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('certificates')}
-              className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'certificates'
-                  ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                  : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <Award className={`w-4 h-4 ${activeTab === 'certificates' ? 'text-[#2A6F5B]' : ''}`} />
-                Team Certificates
-              </span>
-              <span
-                className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
-                  activeTab === 'certificates'
-                    ? 'bg-[#E9F3EF] text-[#215747]'
-                    : 'bg-[#EFE9DE] text-[#635B52]'
-                }`}
-              >
-                {certificates.length}
               </span>
             </button>
           </nav>
@@ -1194,111 +1157,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   </div>
                 </form>
               )}
-            </>
-          )}
-
-          {/* TAB 3: TEAM CERTIFICATES */}
-          {activeTab === 'certificates' && (
-            <>
-              <div className="paper-card rounded-2xl p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] flex items-center justify-center shrink-0">
-                      <Award className="w-4 h-4 text-[#2A6F5B]" />
-                    </div>
-                    <div>
-                      <h2 className="font-display font-bold text-base text-[#171412]">
-                        Team Certificates
-                      </h2>
-                      <p className="text-xs text-[#635B52]">
-                        View and download personalized certificates published for your team members.
-                      </p>
-                    </div>
-                  </div>
-                  <span className="font-mono-code text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412]">
-                    {certificates.length} Published
-                  </span>
-                </div>
-
-                {certificates.length === 0 ? (
-                  <p className="text-xs text-[#8C8275] py-4">
-                    No certificates have been published for your team yet.
-                  </p>
-                ) : (
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    {certificates.map((cert) => (
-                      <div
-                        key={cert.certificateId}
-                        className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-display font-bold text-sm text-[#171412] truncate">
-                              {cert.participantName}
-                            </div>
-                            <div className="text-[11px] text-[#635B52]">
-                              {cert.participantRole}
-                            </div>
-                          </div>
-                          <span
-                            className={`font-mono-code text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border shrink-0 ${
-                              cert.stage === 'FINAL'
-                                ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
-                                : 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
-                            }`}
-                          >
-                            {cert.stage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <span className="font-mono-code font-bold text-[#B83B20]">
-                            ID: {cert.certificateId}
-                          </span>
-                          <span className="text-[#8C8275]">
-                            {new Date(cert.issuedAt).toLocaleDateString('en-IN')}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE9DE]">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void downloadCertificatePptx(cert.certificateId).catch((err) =>
-                                setError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Unable to download certificate PPTX.'
-                                )
-                              );
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#171412] hover:bg-[#3A3530] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            Download PPTX
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void downloadCertificatePdf(cert.certificateId).catch((err) =>
-                                setError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Unable to convert certificate PPTX to PDF.'
-                                )
-                              );
-                            }}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            Download PDF
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </>
           )}
         </div>

@@ -45,7 +45,6 @@ import { CustomSelect } from './CustomSelect';
 import { StudentDashboard } from './StudentDashboard';
 import {
   AcademicOption,
-  allocateCertificateIds,
   apiUrl,
   AttendanceSettingsContent,
   AttendanceStatus,
@@ -54,30 +53,22 @@ import {
   AuthUser,
   bulkImportProblemStatements,
   bulkPublishProblemStatements,
-  CertificateStage,
-  CertificateTemplateInfo,
   clearAuthToken,
   createAdminUser,
   createProblemStatement,
   createRegistrationOption,
   deleteAdminUser,
-  deleteCertificateTemplate,
   deleteInquiry,
   deleteOfficialGuidelines,
   deleteOfficialIdeaPpt,
   deleteProblemStatement,
   deleteRegistrationOption,
-  downloadCertificatePdf,
-  downloadCertificatePptx,
-  EligibleCertificateParticipant,
   fetchAdminProblemStatements,
   fetchAdminInquiries,
   fetchAdminUsers,
   fetchAttendanceExportRows,
   fetchAuditLogs,
-  fetchCertificateTemplates,
   fetchCurrentUser,
-  fetchEligibleCertificateParticipants,
   fetchNextProblemStatementId,
   fetchOfficialGuidelinesInfo,
   fetchOfficialIdeaPptInfo,
@@ -93,7 +84,6 @@ import {
   ProblemStatementInput,
   ProblemStatementRecord,
   ProblemStatementStatus,
-  publishCertificates,
   RegisteredTeam,
   RegistrationSettingsContent,
   RegistrationStatus,
@@ -105,7 +95,6 @@ import {
   updateProblemStatement,
   updateRegistrationOption,
   updateTeamShortlist,
-  uploadCertificateTemplate,
   uploadOfficialGuidelines,
   uploadOfficialIdeaPpt,
 } from '../lib/api';
@@ -114,7 +103,6 @@ type DashboardTab =
   | 'teams'
   | 'attendance'
   | 'shortlist'
-  | 'certificates'
   | 'problems'
   | 'options'
   | 'pptx'
@@ -586,141 +574,6 @@ export const DashboardPage: React.FC = () => {
   const [shortlistRound, setShortlistRound] = useState('Next Round');
   const [savingShortlist, setSavingShortlist] = useState(false);
 
-  // Certificate Management state
-  const [certStage, setCertStage] = useState<CertificateStage>('PRE_FINAL');
-  const [certTemplates, setCertTemplates] = useState<{
-    preFinal: CertificateTemplateInfo;
-    final: CertificateTemplateInfo;
-  }>({ preFinal: { found: false }, final: { found: false } });
-  const [certUploadingStage, setCertUploadingStage] = useState<CertificateStage | null>(null);
-  const [certParticipants, setCertParticipants] = useState<EligibleCertificateParticipant[]>([]);
-  const [loadingCertParticipants, setLoadingCertParticipants] = useState(false);
-  const [certSearch, setCertSearch] = useState('');
-  const [selectedCertKeys, setSelectedCertKeys] = useState<string[]>([]);
-  const [generatingCerts, setGeneratingCerts] = useState(false);
-
-  const loadCertificateManagement = useCallback(async (stage: CertificateStage) => {
-    setLoadingCertParticipants(true);
-    try {
-      const [tpls, eligible] = await Promise.all([
-        fetchCertificateTemplates(),
-        fetchEligibleCertificateParticipants(stage),
-      ]);
-      setCertTemplates(tpls);
-      setCertParticipants(eligible);
-      setSelectedCertKeys((prev) =>
-        prev.filter((k) => eligible.some((p) => p.participantKey === k))
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load certificate data.');
-    } finally {
-      setLoadingCertParticipants(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === 'certificates' && canViewExtendedModules) {
-      void loadCertificateManagement(certStage);
-    }
-  }, [activeTab, certStage, loadCertificateManagement]);
-
-  const filteredCertParticipants = useMemo(() => {
-    const q = certSearch.trim().toLowerCase();
-    if (!q) return certParticipants;
-    return certParticipants.filter(
-      (p) =>
-        p.teamId.toLowerCase().includes(q) ||
-        p.teamName.toLowerCase().includes(q) ||
-        p.participantName.toLowerCase().includes(q) ||
-        p.participantEmail.toLowerCase().includes(q) ||
-        p.certificateId.toLowerCase().includes(q)
-    );
-  }, [certParticipants, certSearch]);
-
-  const handleUploadCertTemplate = async (
-    stage: CertificateStage,
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.pptx')) {
-      setError('Certificate template must be a .pptx file.');
-      return;
-    }
-    setCertUploadingStage(stage);
-    setError(null);
-    setActionMsg(null);
-    try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-        reader.onerror = () => reject(new Error('Failed to read PPTX file.'));
-        reader.readAsDataURL(file);
-      });
-      await uploadCertificateTemplate(stage, file.name, dataUrl);
-      setActionMsg(
-        `Uploaded ${stage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'} PPTX template (${file.name}).`
-      );
-      await loadCertificateManagement(certStage);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to upload certificate template.');
-    } finally {
-      setCertUploadingStage(null);
-    }
-  };
-
-  const handleDeleteCertTemplate = async (stage: CertificateStage) => {
-    setError(null);
-    setActionMsg(null);
-    try {
-      await deleteCertificateTemplate(stage);
-      setActionMsg(
-        `Removed ${stage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'} PPTX template.`
-      );
-      await loadCertificateManagement(certStage);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to delete certificate template.');
-    }
-  };
-
-  const handleGenerateAndPublishCerts = async () => {
-    if (selectedCertKeys.length === 0) return;
-    const activeTpl = certStage === 'FINAL' ? certTemplates.final : certTemplates.preFinal;
-    if (!activeTpl.found) {
-      setError(
-        `Please upload a PPTX certificate template for ${
-          certStage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'
-        } first.`
-      );
-      return;
-    }
-
-    setGeneratingCerts(true);
-    setError(null);
-    setActionMsg(null);
-    try {
-      const allocations = await allocateCertificateIds(certStage, selectedCertKeys);
-      const publishedItems = allocations.map((alloc) => ({
-        ...alloc,
-        imageData: '',
-      }));
-
-      await publishCertificates(certStage, publishedItems);
-      setSelectedCertKeys([]);
-      setActionMsg(
-        `Generated and published ${publishedItems.length} ${
-          certStage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'
-        } PPTX certificate(s) to student dashboards.`
-      );
-      await loadCertificateManagement(certStage);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate certificates.');
-    } finally {
-      setGeneratingCerts(false);
-    }
-  };
-
   const shortlistStats = useMemo(() => {
     const shortlisted = teams.filter((t) => Boolean(t.isShortlisted)).length;
     const eligible = teams.filter(
@@ -960,7 +813,6 @@ export const DashboardPage: React.FC = () => {
     } else if (
       (activeTab === 'admins' ||
         activeTab === 'shortlist' ||
-        activeTab === 'certificates' ||
         activeTab === 'options' ||
         activeTab === 'pptx' ||
         activeTab === 'spocs' ||
@@ -1594,10 +1446,6 @@ export const DashboardPage: React.FC = () => {
       title: 'Team Shortlisting',
       subtitle: 'Search by Team ID, select eligible teams, and shortlist them for the next round.',
     },
-    certificates: {
-      title: 'Certificate Management',
-      subtitle: 'Upload PPTX templates for Pre-Final & Final rounds and publish personalized certificates.',
-    },
     problems: {
       title: 'Problem Statements',
       subtitle: 'Create, edit, publish, and manage hackathon challenges synced live to the landing page.',
@@ -2165,23 +2013,6 @@ export const DashboardPage: React.FC = () => {
                   }`}
                 >
                   {shortlistStats.shortlisted}/{teams.length}
-                </span>
-              </button>
-            )}
-
-            {canViewExtendedModules && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('certificates')}
-                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
-                  activeTab === 'certificates'
-                    ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                    : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <FileText className={`w-4 h-4 ${activeTab === 'certificates' ? 'text-[#E85D3F]' : ''}`} />
-                  Certificates
                 </span>
               </button>
             )}
@@ -3680,315 +3511,6 @@ export const DashboardPage: React.FC = () => {
                 </div>
               )}
             </>
-          )}
-
-          {/* TAB: CERTIFICATE MANAGEMENT */}
-          {activeTab === 'certificates' && canViewExtendedModules && (
-            <div className="space-y-6">
-              {/* Stage PPTX Templates */}
-              <div className="grid md:grid-cols-2 gap-4">
-                {(
-                  [
-                    {
-                      stage: 'PRE_FINAL' as const,
-                      title: 'Pre-Final Round Template (.pptx)',
-                      subtitle: 'For eligible participants marked Present in Team Attendance.',
-                      info: certTemplates.preFinal,
-                    },
-                    {
-                      stage: 'FINAL' as const,
-                      title: 'Final Round Template (.pptx)',
-                      subtitle: 'For eligible Present participants in Shortlisted teams.',
-                      info: certTemplates.final,
-                    },
-                  ] as const
-                ).map((tpl) => (
-                  <div key={tpl.stage} className="paper-card rounded-2xl p-5 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="font-display font-bold text-base text-[#171412]">
-                          {tpl.title}
-                        </h3>
-                        <p className="text-xs text-[#635B52] mt-0.5">{tpl.subtitle}</p>
-                      </div>
-                      <span
-                        className={`font-mono-code text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border shrink-0 ${
-                          tpl.info.found
-                            ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
-                            : 'bg-[#FFF5E6] border-[#F3DEC0] text-[#9A5B13]'
-                        }`}
-                      >
-                        {tpl.info.found ? 'Uploaded' : 'Not Uploaded'}
-                      </span>
-                    </div>
-
-                    {tpl.info.found && (
-                      <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[#171412] truncate">
-                            {tpl.info.filename}
-                          </div>
-                          <div className="font-mono-code text-[10px] text-[#8C8275]">
-                            {tpl.info.fileSize ? `${(tpl.info.fileSize / 1024).toFixed(1)} KB` : ''}
-                            {tpl.info.updatedAt
-                              ? ` • ${new Date(tpl.info.updatedAt).toLocaleString('en-IN')}`
-                              : ''}
-                          </div>
-                        </div>
-                        {canManageTeams && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteCertTemplate(tpl.stage)}
-                            className="p-1.5 rounded-lg text-[#B83B20] hover:bg-[#FCEEE9] cursor-pointer shrink-0"
-                            title="Delete template"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {canManageTeams && (
-                      <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer">
-                        <Upload className="w-3.5 h-3.5" />
-                        {certUploadingStage === tpl.stage
-                          ? 'Uploading...'
-                          : tpl.info.found
-                            ? 'Replace PPTX Template'
-                            : 'Upload PPTX Template'}
-                        <input
-                          type="file"
-                          accept=".pptx"
-                          className="hidden"
-                          disabled={certUploadingStage === tpl.stage}
-                          onChange={(e) => void handleUploadCertTemplate(tpl.stage, e)}
-                        />
-                      </label>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {/* Stage Selector & Generate Bar */}
-              <div className="paper-card rounded-2xl p-4 space-y-3">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="inline-flex items-center gap-1 bg-[#F2EDE4] border border-[#E4DDD0] p-1 rounded-xl self-start">
-                    {(
-                      [
-                        { id: 'PRE_FINAL', label: 'Pre-Final Round' },
-                        { id: 'FINAL', label: 'Final Round' },
-                      ] as const
-                    ).map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => {
-                          setCertStage(s.id);
-                          setSelectedCertKeys([]);
-                        }}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                          certStage === s.id
-                            ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
-                            : 'text-[#635B52] hover:text-[#171412]'
-                        }`}
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1 lg:max-w-2xl">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-[#8C8275] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={certSearch}
-                        onChange={(e) => setCertSearch(e.target.value)}
-                        placeholder="Search eligible participant, Team ID, or Certificate ID..."
-                        className="w-full pl-10 pr-4 py-2 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={generatingCerts || selectedCertKeys.length === 0}
-                      onClick={() => void handleGenerateAndPublishCerts()}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2A6F5B] hover:bg-[#215747] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-                    >
-                      {generatingCerts ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Award className="w-3.5 h-3.5" />
-                      )}
-                      {generatingCerts
-                        ? 'Generating...'
-                        : `Generate & Publish (${selectedCertKeys.length})`}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Eligible Participants List */}
-              {loadingCertParticipants ? (
-                <div className="paper-card rounded-2xl p-12 text-center text-sm text-[#635B52]">
-                  Loading eligible participants...
-                </div>
-              ) : filteredCertParticipants.length === 0 ? (
-                <div className="paper-card rounded-2xl p-12 text-center space-y-2">
-                  <div className="font-display font-bold text-lg text-[#171412]">
-                    No Eligible Participants for{' '}
-                    {certStage === 'FINAL' ? 'Final Round' : 'Pre-Final Round'}
-                  </div>
-                  <p className="text-xs text-[#635B52]">
-                    {certStage === 'FINAL'
-                      ? 'Participants must belong to a Shortlisted team and have both Team Present and individual Present marked.'
-                      : 'Participants must have both Team Present and individual Present marked in Attendance.'}
-                  </p>
-                </div>
-              ) : (
-                <div className="paper-card rounded-2xl overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse min-w-205">
-                      <thead>
-                        <tr className="bg-[#F4EFE6] border-b border-[#E4DDD0] font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                          <th className="py-3.5 px-4 w-10">
-                            <input
-                              type="checkbox"
-                              aria-label="Select all eligible participants"
-                              checked={
-                                filteredCertParticipants.length > 0 &&
-                                filteredCertParticipants.every((p) =>
-                                  selectedCertKeys.includes(p.participantKey)
-                                )
-                              }
-                              onChange={() => {
-                                const visible = filteredCertParticipants.map(
-                                  (p) => p.participantKey
-                                );
-                                const allSel =
-                                  visible.length > 0 &&
-                                  visible.every((k) => selectedCertKeys.includes(k));
-                                setSelectedCertKeys(
-                                  allSel
-                                    ? selectedCertKeys.filter((k) => !visible.includes(k))
-                                    : Array.from(new Set([...selectedCertKeys, ...visible]))
-                                );
-                              }}
-                              className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
-                            />
-                          </th>
-                          <th className="py-3.5 px-4 w-32">Team ID</th>
-                          <th className="py-3.5 px-4">Participant</th>
-                          <th className="py-3.5 px-4">Team Name</th>
-                          <th className="py-3.5 px-4 w-28">Status</th>
-                          <th className="py-3.5 px-4 w-44">Certificate ID</th>
-                          <th className="py-3.5 px-4 w-36 text-right">PPTX File</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#EFE9DE] text-sm">
-                        {filteredCertParticipants.map((p) => {
-                          const isChecked = selectedCertKeys.includes(p.participantKey);
-                          return (
-                            <tr
-                              key={p.participantKey}
-                              className={isChecked ? 'bg-[#FCEEE9]/35' : 'hover:bg-[#FAF7F2]'}
-                            >
-                              <td className="py-3.5 px-4">
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={() =>
-                                    setSelectedCertKeys((prev) =>
-                                      prev.includes(p.participantKey)
-                                        ? prev.filter((k) => k !== p.participantKey)
-                                        : [...prev, p.participantKey]
-                                    )
-                                  }
-                                  className="w-4 h-4 accent-[#E85D3F] rounded cursor-pointer"
-                                />
-                              </td>
-                              <td className="py-3.5 px-4 whitespace-nowrap">
-                                <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] px-2.5 py-1 rounded-md border border-[#F3D2C9]">
-                                  {p.teamId}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <div className="font-semibold text-[#171412]">
-                                  {p.participantName}
-                                </div>
-                                <div className="text-[11px] text-[#635B52]">
-                                  {p.participantRole}
-                                  {p.participantEmail ? ` • ${p.participantEmail}` : ''}
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-4 font-medium text-[#171412]">
-                                {p.teamName}
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <span className="font-mono-code text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747]">
-                                  Eligible
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 whitespace-nowrap">
-                                {p.hasCertificate ? (
-                                  <span className="font-mono-code text-xs font-bold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2.5 py-1 rounded-md">
-                                    {p.certificateId}
-                                  </span>
-                                ) : (
-                                  <span className="font-mono-code text-[11px] text-[#8C8275]">
-                                    Pending
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                {p.hasCertificate ? (
-                                  <div className="inline-flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        void downloadCertificatePptx(p.certificateId).catch((err) =>
-                                          setError(
-                                            err instanceof Error
-                                              ? err.message
-                                              : 'Unable to download PPTX certificate.'
-                                          )
-                                        );
-                                      }}
-                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#171412] hover:bg-[#3A3530] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
-                                    >
-                                      <Download className="w-3 h-3" />
-                                      PPTX
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        void downloadCertificatePdf(p.certificateId).catch((err) =>
-                                          setError(
-                                            err instanceof Error
-                                              ? err.message
-                                              : 'Unable to convert PPTX to PDF.'
-                                          )
-                                        );
-                                      }}
-                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-[11px] font-semibold cursor-pointer"
-                                    >
-                                      <Download className="w-3 h-3" />
-                                      PDF
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <span className="text-[11px] text-[#8C8275]">—</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
           )}
 
           {/* TAB 2: PROBLEM STATEMENTS MANAGEMENT */}
