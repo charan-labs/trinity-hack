@@ -471,32 +471,180 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F9F6F0] text-[#171412]">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md border-b border-[#E4DDD0]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 min-h-14 sm:h-16 py-2 sm:py-0 flex items-center justify-between gap-2.5 sm:gap-4">
-          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+    <div className="min-h-screen bg-[#F9F6F0] text-[#171412] flex flex-col lg:flex-row">
+      {/* Left Sidebar (Student Dashboard Style) */}
+      <aside className="lg:w-64 bg-[#F4EFE6] text-[#171412] border-b lg:border-b-0 lg:border-r border-[#E4DDD0] flex flex-col shrink-0">
+        <div className="px-5 py-4 lg:h-19 border-b border-[#E4DDD0] flex items-center justify-between shrink-0">
+          <a href="#home" className="inline-flex items-baseline gap-1.5">
+            <span className="font-display font-extrabold text-lg tracking-[-0.03em] text-[#171412]">
+              TRINITY
+            </span>
+            <span className="font-display font-extrabold text-lg italic text-[#E85D3F]">
+              HACK
+            </span>
+          </a>
+          <span className="font-mono-code text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
+            Team View
+          </span>
+        </div>
+
+        <div className="px-4 py-3 lg:p-4 lg:flex-1 lg:overflow-y-auto space-y-2">
+          <div className="hidden lg:block px-2.5 pt-1 font-mono-code text-[10px] font-bold uppercase tracking-widest text-[#8C8275]">
+            Team Inspector
+          </div>
+          {(() => {
+            const iftAnsweredCount = IFT_QUESTIONS.filter(
+              (q) => (data?.submission?.iftAnswers?.[q.id] || '').trim().length > 0,
+            ).length;
+            const navTabs = [
+              {
+                id: 'overview' as const,
+                label: 'Team Details',
+                icon: Users,
+                badge: data ? `${1 + data.members.length}` : '—',
+                badgeTone: 'neutral' as const,
+              },
+              {
+                id: 'solution' as const,
+                label: 'Problem & Solution',
+                icon: Sparkles,
+                badge: data?.submission ? 'Done' : 'Pending',
+                badgeTone: data?.submission ? ('green' as const) : ('neutral' as const),
+              },
+              {
+                id: 'ift' as const,
+                label: 'IFT 12 Questions',
+                icon: FileText,
+                badge: `${iftAnsweredCount}/12`,
+                badgeTone:
+                  iftAnsweredCount === IFT_QUESTIONS.length
+                    ? ('green' as const)
+                    : ('neutral' as const),
+              },
+              {
+                id: 'pdf' as const,
+                label: 'Project PDF',
+                icon: Download,
+                badge: data?.submission?.hasPdf ? 'PDF' : 'None',
+                badgeTone: data?.submission?.hasPdf ? ('green' as const) : ('neutral' as const),
+              },
+            ];
+            return (
+              <nav
+                className="flex lg:flex-col gap-1 overflow-x-auto no-scrollbar"
+                aria-label="Team Details Navigation"
+              >
+                {navTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(tab.id);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shrink-0 ${
+                        active
+                          ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                          : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className={`w-4 h-4 ${active ? 'text-[#E85D3F]' : ''}`} />
+                        {tab.label}
+                      </span>
+                      <span
+                        className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full ${
+                          active
+                            ? 'bg-[#FCEEE9] text-[#B83B20]'
+                            : tab.badgeTone === 'green'
+                            ? 'bg-[#E9F3EF] text-[#215747]'
+                            : 'bg-[#EFE9DE] text-[#635B52]'
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            );
+          })()}
+        </div>
+
+        <div className="hidden lg:block p-4 border-t border-[#E4DDD0] space-y-3 shrink-0">
+          <a
+            href="#dashboard"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Dashboard
+          </a>
+          {data && (
+            <div className="paper-card rounded-2xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-[#171412] truncate">
+                    {data.team.teamName}
+                  </div>
+                  <div className="font-mono-code text-[10px] text-[#635B52] truncate">
+                    {data.team.teamId}
+                  </div>
+                </div>
+                <span
+                  className={`font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                    data.team.teamAttendance === 'PRESENT'
+                      ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                      : data.team.teamAttendance === 'ABSENT'
+                      ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                      : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
+                  }`}
+                >
+                  {data.team.teamAttendance || 'UNMARKED'}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="sticky top-0 z-30 h-16 sm:h-19 px-4 sm:px-6 lg:px-8 border-b border-[#E4DDD0] bg-[#FFFDF9]/90 backdrop-blur-xs flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <a
               href="#dashboard"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] hover:border-[#CFC5B4] text-xs font-semibold text-[#171412] shrink-0 transition-colors"
+              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-xs font-semibold text-[#171412] shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="sm:hidden">Back</span>
-              <span className="hidden sm:inline">Back to Dashboard</span>
+              Back
             </a>
-
-            <div className="h-5 w-px bg-[#E4DDD0] sm:hidden shrink-0" />
-
-            <h1 className="font-display text-base sm:text-xl font-bold text-[#171412] truncate">
-              {data?.team.teamName || 'Team Details'}
-            </h1>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-display font-bold text-lg sm:text-xl text-[#171412] truncate">
+                  {activeTab === 'overview'
+                    ? 'Team Details'
+                    : activeTab === 'solution'
+                    ? 'Problem & Solution'
+                    : activeTab === 'ift'
+                    ? 'IFT Submission – 12 Questions'
+                    : 'Project PDF'}
+                </h1>
+                <span className="font-mono-code text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20] whitespace-nowrap">
+                  {teamId}
+                </span>
+              </div>
+              <p className="text-xs text-[#635B52] truncate">
+                {data?.team.teamName
+                  ? `${data.team.teamName} • ${data.team.fullName}`
+                  : 'Loading team profile...'}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="font-mono-code text-[11px] font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-full whitespace-nowrap">
-              {teamId}
-            </span>
-
             {canMarkAttendance && data && (
               <button
                 type="button"
@@ -521,10 +669,9 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
               </a>
             )}
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto space-y-6">
         {loading ? (
           <div className="paper-card rounded-2xl p-12 text-center text-sm text-[#635B52] flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#E85D3F]" />
@@ -545,89 +692,6 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
           </div>
         ) : (
           <>
-            {/* Top Navigation Tabs (Student Dashboard Style) */}
-            {(() => {
-              const iftAnsweredCount = IFT_QUESTIONS.filter(
-                (q) => (data.submission?.iftAnswers?.[q.id] || '').trim().length > 0,
-              ).length;
-              const tabs = [
-                {
-                  id: 'overview' as const,
-                  label: 'Team Details',
-                  icon: Users,
-                  badge: `${1 + data.members.length}`,
-                  badgeTone: 'neutral' as const,
-                },
-                {
-                  id: 'solution' as const,
-                  label: 'Problem & Solution',
-                  icon: Sparkles,
-                  badge: data.submission ? 'Done' : 'Pending',
-                  badgeTone: data.submission ? ('green' as const) : ('neutral' as const),
-                },
-                {
-                  id: 'ift' as const,
-                  label: 'IFT 12 Questions',
-                  icon: FileText,
-                  badge: `${iftAnsweredCount}/12`,
-                  badgeTone:
-                    iftAnsweredCount === IFT_QUESTIONS.length
-                      ? ('green' as const)
-                      : ('neutral' as const),
-                },
-                {
-                  id: 'pdf' as const,
-                  label: 'Project PDF',
-                  icon: Download,
-                  badge: data.submission?.hasPdf ? 'PDF' : 'None',
-                  badgeTone: data.submission?.hasPdf ? ('green' as const) : ('neutral' as const),
-                },
-              ];
-              return (
-                <div className="paper-card rounded-2xl p-1.5 bg-[#F4EFE6]/90 grid grid-cols-2 lg:grid-cols-4 gap-1.5">
-                  {tabs.map((tab) => {
-                    const Icon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(tab.id);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                          active
-                            ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
-                            : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <Icon
-                            className={`w-4 h-4 shrink-0 ${
-                              active ? 'text-[#E85D3F]' : 'text-[#8C8275]'
-                            }`}
-                          />
-                          <span className="truncate">{tab.label}</span>
-                        </span>
-                        <span
-                          className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full shrink-0 ${
-                            active
-                              ? 'bg-[#FCEEE9] text-[#B83B20]'
-                              : tab.badgeTone === 'green'
-                              ? 'bg-[#E9F3EF] text-[#215747]'
-                              : 'bg-[#EFE9DE] text-[#635B52]'
-                          }`}
-                        >
-                          {tab.badge}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-
             {activeTab === 'overview' && (
               <>
             {/* 1. Team Overview */}
@@ -1175,7 +1239,8 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
             )}
           </>
         )}
-      </main>
+        </main>
+      </div>
 
       {/* Mark Attendance Popup Modal */}
       {attendanceModalOpen && data && (
