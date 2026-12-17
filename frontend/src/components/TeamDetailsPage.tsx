@@ -51,6 +51,8 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
   const [attendanceError, setAttendanceError] = useState<string | null>(null);
   const [attendanceModalOpen, setAttendanceModalOpen] = useState(false);
   const [attendanceWindow, setAttendanceWindow] = useState<AttendanceWindowStatus>('OPEN');
+  const [activeTab, setActiveTab] = useState<'overview' | 'solution' | 'ift' | 'pdf'>('overview');
+  const [iftFilter, setIftFilter] = useState<'all' | 0 | 1 | 2 | 3>('all');
   const pdfContainerRef = useRef<HTMLDivElement>(null);
 
   const loadDetails = useCallback(async () => {
@@ -543,99 +545,203 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
           </div>
         ) : (
           <>
-            {/* 1. Team Details */}
-            <section className="paper-card rounded-2xl p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center">
-                    <GraduationCap className="w-4 h-4 text-[#E85D3F]" />
+            {/* Top Navigation Tabs (Student Dashboard Style) */}
+            {(() => {
+              const iftAnsweredCount = IFT_QUESTIONS.filter(
+                (q) => (data.submission?.iftAnswers?.[q.id] || '').trim().length > 0,
+              ).length;
+              const tabs = [
+                {
+                  id: 'overview' as const,
+                  label: 'Team Details',
+                  icon: Users,
+                  badge: `${1 + data.members.length}`,
+                  badgeTone: 'neutral' as const,
+                },
+                {
+                  id: 'solution' as const,
+                  label: 'Problem & Solution',
+                  icon: Sparkles,
+                  badge: data.submission ? 'Done' : 'Pending',
+                  badgeTone: data.submission ? ('green' as const) : ('neutral' as const),
+                },
+                {
+                  id: 'ift' as const,
+                  label: 'IFT 12 Questions',
+                  icon: FileText,
+                  badge: `${iftAnsweredCount}/12`,
+                  badgeTone:
+                    iftAnsweredCount === IFT_QUESTIONS.length
+                      ? ('green' as const)
+                      : ('neutral' as const),
+                },
+                {
+                  id: 'pdf' as const,
+                  label: 'Project PDF',
+                  icon: Download,
+                  badge: data.submission?.hasPdf ? 'PDF' : 'None',
+                  badgeTone: data.submission?.hasPdf ? ('green' as const) : ('neutral' as const),
+                },
+              ];
+              return (
+                <div className="paper-card rounded-2xl p-1.5 bg-[#F4EFE6]/90 grid grid-cols-2 lg:grid-cols-4 gap-1.5">
+                  {tabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(tab.id);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] shadow-2xs'
+                            : 'text-[#635B52] hover:text-[#171412] hover:bg-[#EFE9DE]/70 border border-transparent'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
+                              active ? 'text-[#E85D3F]' : 'text-[#8C8275]'
+                            }`}
+                          />
+                          <span className="truncate">{tab.label}</span>
+                        </span>
+                        <span
+                          className={`font-mono-code text-[10px] px-2 py-0.5 rounded-full shrink-0 ${
+                            active
+                              ? 'bg-[#FCEEE9] text-[#B83B20]'
+                              : tab.badgeTone === 'green'
+                              ? 'bg-[#E9F3EF] text-[#215747]'
+                              : 'bg-[#EFE9DE] text-[#635B52]'
+                          }`}
+                        >
+                          {tab.badge}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {activeTab === 'overview' && (
+              <>
+            {/* 1. Team Overview */}
+            <section className="paper-card rounded-2xl overflow-hidden">
+              <div className="px-6 py-5 bg-[#FAF7F2]/80 border-b border-[#EFE9DE] flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                    <GraduationCap className="w-5 h-5 text-[#E85D3F]" />
                   </div>
                   <div>
-                    <h2 className="font-display font-bold text-base text-[#171412]">
-                      1. Team Details
-                    </h2>
-                    <p className="text-xs text-[#635B52]">
-                      Registered profile &amp; academic/organization details.
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display font-bold text-lg text-[#171412]">
+                        {data.team.teamName}
+                      </h2>
+                      <span className="font-mono-code text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20]">
+                        {data.team.teamId}
+                      </span>
+                      <span className="font-mono-code text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
+                        {data.team.registrationType || 'Student'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#635B52] mt-0.5">
+                      Team profile, academic details, and submission overview.
                     </p>
                   </div>
                 </div>
-                <span className="font-mono-code text-[11px] font-bold px-3 py-1 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#171412]">
-                  {data.team.registrationType || 'Student'}
-                </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`font-mono-code text-[11px] font-semibold px-3 py-1 rounded-full border ${
+                      data.team.teamAttendance === 'PRESENT'
+                        ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                        : data.team.teamAttendance === 'ABSENT'
+                        ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                        : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#635B52]'
+                    }`}
+                  >
+                    Attendance: {data.team.teamAttendance || 'UNMARKED'}
+                  </span>
+                  <span
+                    className={`font-mono-code text-[11px] font-semibold px-3 py-1 rounded-full border ${
+                      data.submission
+                        ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                        : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#635B52]'
+                    }`}
+                  >
+                    {data.submission ? 'Submission Received' : 'Awaiting Submission'}
+                  </span>
+                </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">Team ID</div>
-                  <div className="font-mono-code font-bold text-[#B83B20] mt-1">
-                    {data.team.teamId}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">
-                    Team Name
-                  </div>
-                  <div className="font-bold text-[#171412] mt-1">{data.team.teamName}</div>
-                </div>
-                <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+              <div className="p-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-5 text-xs">
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase tracking-wider text-[#8C8275]">
                     Team Leader
                   </div>
-                  <div className="font-semibold text-[#171412] mt-1">{data.team.fullName}</div>
+                  <div className="font-semibold text-sm text-[#171412] mt-1">
+                    {data.team.fullName}
+                  </div>
                 </div>
-                <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">Gmail</div>
-                  <div className="font-semibold text-[#2B59C3] mt-1 truncate">
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase tracking-wider text-[#8C8275]">
+                    Gmail
+                  </div>
+                  <div className="font-semibold text-sm text-[#2B59C3] mt-1 truncate">
                     {data.team.gmail}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">
-                    Mobile Number
+                <div>
+                  <div className="font-mono-code text-[10px] uppercase tracking-wider text-[#8C8275]">
+                    Mobile &amp; Gender
                   </div>
-                  <div className="font-mono-code font-semibold text-[#171412] mt-1">
-                    +91 {data.team.mobileNumber}
+                  <div className="font-mono-code font-semibold text-sm text-[#171412] mt-1">
+                    +91 {data.team.mobileNumber}{' '}
+                    <span className="font-sans font-normal text-[#8C8275]">
+                      &bull; {data.team.gender}
+                    </span>
                   </div>
-                </div>
-                <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                  <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">Gender</div>
-                  <div className="font-semibold text-[#171412] mt-1">{data.team.gender}</div>
                 </div>
 
                 {data.team.registrationType === 'Other' ? (
                   <>
-                    <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                      <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                    <div>
+                      <div className="font-mono-code text-[10px] uppercase tracking-wider text-[#8C8275]">
                         Role / Designation
                       </div>
-                      <div className="font-semibold text-[#171412] mt-1">
+                      <div className="font-semibold text-sm text-[#171412] mt-1">
                         {data.team.roleDesignation || '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                      <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                    <div className="sm:col-span-2">
+                      <div className="font-mono-code text-[10px] uppercase tracking-wider text-[#8C8275]">
                         Organization / Institution
                       </div>
-                      <div className="font-semibold text-[#171412] mt-1">
+                      <div className="font-semibold text-sm text-[#171412] mt-1">
                         {data.team.organizationName || '—'}
                       </div>
                     </div>
                   </>
                 ) : (
                   <>
-                    <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                      <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                    <div className="sm:col-span-2">
+                      <div className="font-mono-code text-[10px] uppercase tracking-wider text-[#8C8275]">
                         College Name
                       </div>
-                      <div className="font-semibold text-[#171412] mt-1">
+                      <div className="font-semibold text-sm text-[#171412] mt-1">
                         {data.team.collegeName || '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5">
-                      <div className="font-mono-code text-[10px] uppercase text-[#8C8275]">
+                    <div>
+                      <div className="font-mono-code text-[10px] uppercase tracking-wider text-[#8C8275]">
                         Course &amp; Department
                       </div>
-                      <div className="font-semibold text-[#171412] mt-1">
+                      <div className="font-semibold text-sm text-[#171412] mt-1">
                         {[data.team.courseType, data.team.departmentCode]
                           .filter(Boolean)
                           .join(' • ') || '—'}
@@ -710,138 +816,250 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                 </div>
               )}
             </section>
+              </>
+            )}
 
-            {/* 3. Problem Statement */}
-            <section className="paper-card rounded-2xl p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4 text-[#E85D3F]" />
+            {/* 3. Problem Statement & 4. Proposed Solution */}
+            {activeTab === 'solution' && (
+            <div className="grid lg:grid-cols-12 gap-6 items-stretch">
+              {/* 3. Problem Statement */}
+              <section className="lg:col-span-5 paper-card rounded-2xl p-6 flex flex-col space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4 text-[#E85D3F]" />
+                    </div>
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        3. Problem Statement
+                      </h2>
+                      <p className="text-xs text-[#635B52]">Selected challenge for submission.</p>
+                    </div>
                   </div>
-                  <div>
-                    <h2 className="font-display font-bold text-base text-[#171412]">
-                      3. Problem Statement
-                    </h2>
-                    <p className="text-xs text-[#635B52]">Selected challenge for submission.</p>
-                  </div>
-                </div>
 
-                {data.submission && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  {data.submission && (
                     <span className="font-mono-code text-xs font-bold text-[#B83B20] bg-[#FCEEE9] border border-[#F3D2C9] px-2.5 py-1 rounded-md">
                       {data.submission.psId}
                     </span>
+                  )}
+                </div>
+
+                {!data.submission ? (
+                  <div className="flex-1 flex items-center justify-center rounded-xl bg-[#FAF7F2] border border-dashed border-[#DFD7C8] p-6 text-center text-xs text-[#8C8275]">
+                    This team has not selected a Problem Statement yet.
+                  </div>
+                ) : (
+                  <div className="space-y-3 flex-1">
                     {data.problemStatement && (
-                      <>
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-semibold text-[#2A6F5B]">
                           {data.problemStatement.domain}
                         </span>
                         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F4EFE6] border border-[#E4DDD0] text-[#635B52]">
                           {data.problemStatement.category}
                         </span>
-                      </>
+                      </div>
+                    )}
+                    <h3 className="font-display font-bold text-base text-[#171412] leading-snug">
+                      {data.problemStatement?.title || data.submission.psTitle}
+                    </h3>
+                    {data.problemStatement?.description && (
+                      <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5 max-h-56 overflow-y-auto">
+                        <p className="text-xs text-[#635B52] leading-relaxed whitespace-pre-line">
+                          {data.problemStatement.description}
+                        </p>
+                      </div>
                     )}
                   </div>
                 )}
-              </div>
+              </section>
 
-              {!data.submission ? (
-                <p className="text-xs text-[#8C8275] py-4">
-                  This team has not submitted a Problem Statement yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  <h3 className="font-display font-bold text-base sm:text-lg text-[#171412] leading-snug">
-                    {data.problemStatement?.title || data.submission.psTitle}
-                  </h3>
-                  {data.problemStatement?.description && (
-                    <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 max-h-64 overflow-y-auto">
-                      <p className="text-xs sm:text-sm text-[#635B52] leading-relaxed whitespace-pre-line">
-                        {data.problemStatement.description}
+              {/* 4. Proposed Solution */}
+              <section className="lg:col-span-7 paper-card rounded-2xl p-6 flex flex-col space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4 text-[#2A6F5B]" />
+                    </div>
+                    <div>
+                      <h2 className="font-display font-bold text-base text-[#171412]">
+                        4. Proposed Solution
+                      </h2>
+                      <p className="text-xs text-[#635B52]">
+                        {data.submission
+                          ? `Last updated: ${new Date(data.submission.updatedAt).toLocaleString('en-IN')}`
+                          : 'Awaiting team submission.'}
                       </p>
                     </div>
+                  </div>
+
+                  {data.submission?.proposedSolution && (
+                    <span className="font-mono-code text-[11px] font-semibold text-[#635B52] bg-[#F4EFE6] border border-[#E4DDD0] px-2.5 py-1 rounded-full">
+                      {data.submission.proposedSolution.length} chars
+                    </span>
                   )}
                 </div>
-              )}
-            </section>
 
-            {/* 4. Proposed Solution */}
-            <section className="paper-card rounded-2xl p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-[#E9F3EF] border border-[#CBE2D8] flex items-center justify-center shrink-0">
-                    <Sparkles className="w-4 h-4 text-[#2A6F5B]" />
+                {!data.submission ? (
+                  <div className="flex-1 flex items-center justify-center rounded-xl bg-[#FAF7F2] border border-dashed border-[#DFD7C8] p-6 text-center text-xs text-[#8C8275]">
+                    No proposed solution submitted yet.
                   </div>
-                  <div>
-                    <h2 className="font-display font-bold text-base text-[#171412]">
-                      4. Proposed Solution
-                    </h2>
-                    <p className="text-xs text-[#635B52]">
-                      {data.submission
-                        ? `Last updated: ${new Date(data.submission.updatedAt).toLocaleString('en-IN')}`
-                        : 'Awaiting team submission.'}
-                    </p>
+                ) : (
+                  <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 sm:p-5 text-sm text-[#171412] leading-relaxed whitespace-pre-line max-h-72 overflow-y-auto flex-1">
+                    {data.submission.proposedSolution}
                   </div>
-                </div>
-
-                {data.submission?.proposedSolution && (
-                  <span className="font-mono-code text-[11px] font-semibold text-[#635B52] bg-[#F4EFE6] border border-[#E4DDD0] px-2.5 py-1 rounded-full">
-                    {data.submission.proposedSolution.length} chars
-                  </span>
                 )}
-              </div>
+              </section>
+            </div>
+            )}
 
-              {!data.submission ? (
-                <p className="text-xs text-[#8C8275] py-4">
-                  No proposed solution submitted yet.
-                </p>
-              ) : (
-                <div className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 sm:p-5 text-sm text-[#171412] leading-relaxed whitespace-pre-line">
-                  {data.submission.proposedSolution}
-                </div>
-              )}
-
-              {data.submission?.iftAnswers &&
-                Object.values(data.submission.iftAnswers).some((v) => String(v || '').trim()) && (
-                  <div className="pt-4 border-t border-[#EFE9DE] space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display font-bold text-sm text-[#171412]">
-                        IFT Submission &ndash; 12 Questions
-                      </h3>
-                      <span className="font-mono-code text-[11px] font-semibold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2.5 py-0.5 rounded-full">
-                        12 Questions
+            {/* 5. IFT Submission – 12 Questions */}
+            {activeTab === 'ift' && (
+            <section className="paper-card rounded-2xl p-6 space-y-4">
+              {(() => {
+                const answeredCount = IFT_QUESTIONS.filter(
+                  (q) => (data.submission?.iftAnswers?.[q.id] || '').trim().length > 0,
+                ).length;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4 text-[#E85D3F]" />
+                      </div>
+                      <div>
+                        <h2 className="font-display font-bold text-base text-[#171412]">
+                          5. IFT Submission &ndash; 12 Questions
+                        </h2>
+                        <p className="text-xs text-[#635B52]">
+                          {answeredCount > 0
+                            ? `${answeredCount} of ${IFT_QUESTIONS.length} questions answered.`
+                            : 'Awaiting team submission.'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0]">
+                        {(
+                          [
+                            { id: 'all' as const, label: 'All 12' },
+                            { id: 0 as const, label: 'Q1–Q3' },
+                            { id: 1 as const, label: 'Q4–Q6' },
+                            { id: 2 as const, label: 'Q7–Q9' },
+                            { id: 3 as const, label: 'Q10–Q12' },
+                          ]
+                        ).map((tab) => (
+                          <button
+                            key={String(tab.id)}
+                            type="button"
+                            onClick={() => setIftFilter(tab.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                              iftFilter === tab.id
+                                ? 'bg-[#171412] text-[#FFFDF9]'
+                                : 'text-[#635B52] hover:text-[#171412]'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <span
+                        className={`font-mono-code text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+                          answeredCount === IFT_QUESTIONS.length
+                            ? 'text-[#215747] bg-[#E9F3EF] border-[#CBE2D8]'
+                            : 'text-[#635B52] bg-[#F4EFE6] border-[#E4DDD0]'
+                        }`}
+                      >
+                        {answeredCount} / {IFT_QUESTIONS.length} Answered
                       </span>
                     </div>
-                    <div className="grid md:grid-cols-2 gap-3.5">
-                      {IFT_QUESTIONS.map((q) => {
-                        const ans = data.submission?.iftAnswers?.[q.id] || '';
-                        const words = countWords(ans);
-                        return (
-                          <div
-                            key={q.id}
-                            className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-display font-bold text-xs text-[#171412]">
-                                {q.number}. {q.title}
-                              </span>
-                              <span className="font-mono-code text-[10px] text-[#635B52]">
-                                {words} words
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-[#635B52]">{q.question}</p>
-                            <p className="text-xs text-[#171412] leading-relaxed whitespace-pre-line pt-1">
-                              {ans || '—'}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
                   </div>
-                )}
-            </section>
+                );
+              })()}
 
-            {/* 5. Project PDF Viewer */}
+              <div className="grid md:grid-cols-2 gap-4 items-stretch">
+                {(iftFilter === 'all'
+                  ? IFT_QUESTIONS
+                  : IFT_QUESTIONS.slice(iftFilter * 3, iftFilter * 3 + 3)
+                ).map((q) => {
+                  const ans = (data.submission?.iftAnswers?.[q.id] || '').trim();
+                  const words = countWords(ans);
+                  const inRange = words >= q.minWords && words <= q.maxWords;
+                  const overMax = words > q.maxWords;
+                  const pct = Math.min(100, Math.round((words / q.maxWords) * 100));
+                  return (
+                    <div
+                      key={q.id}
+                      className={`rounded-2xl border p-4 flex flex-col justify-between space-y-3 ${
+                        inRange
+                          ? 'bg-[#E9F3EF]/35 border-[#CBE2D8]'
+                          : overMax
+                          ? 'bg-[#FCEEE9]/40 border-[#F3D2C9]'
+                          : 'bg-[#FAF7F2] border-[#E4DDD0]'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+                                inRange
+                                  ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  : overMax
+                                  ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                  : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#635B52]'
+                              }`}
+                            >
+                              Q{String(q.number).padStart(2, '0')}
+                            </span>
+                            <span className="font-display font-bold text-xs text-[#171412] truncate">
+                              {q.title}
+                            </span>
+                          </div>
+                          <span
+                            className={`font-mono-code text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${
+                              inRange
+                                ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                : overMax
+                                ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#635B52]'
+                            }`}
+                          >
+                            {words} / {q.minWords}&ndash;{q.maxWords} words
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#635B52] leading-relaxed">{q.question}</p>
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-[#EAE3D5]">
+                        {ans ? (
+                          <p className="text-xs text-[#171412] leading-relaxed whitespace-pre-line">
+                            {ans}
+                          </p>
+                        ) : (
+                          <p className="text-xs italic text-[#8C8275]">Not answered yet.</p>
+                        )}
+                        <div className="h-1 w-full rounded-full bg-[#EAE3D5] overflow-hidden">
+                          <div
+                            className={`h-full transition-all ${
+                              inRange
+                                ? 'bg-[#2A6F5B]'
+                                : overMax
+                                ? 'bg-[#B83B20]'
+                                : 'bg-[#E85D3F]'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+            )}
+
+            {/* 6. Project PDF Viewer */}
+            {activeTab === 'pdf' && (
             <section
               ref={pdfContainerRef}
               className={`paper-card rounded-2xl overflow-hidden flex flex-col ${isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-[#FFFDF9]' : ''
@@ -854,7 +1072,7 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                   </div>
                   <div>
                     <h2 className="font-display font-bold text-base text-[#171412]">
-                      5. Project PDF
+                      6. Project PDF
                     </h2>
                     <p className="text-xs text-[#635B52]">
                       {data.submission?.hasPdf
@@ -954,6 +1172,7 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                 ) : null}
               </div>
             </section>
+            )}
           </>
         )}
       </main>
