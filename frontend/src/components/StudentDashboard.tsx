@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Edit3,
   ExternalLink,
@@ -92,6 +93,22 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [pdfBase64Data, setPdfBase64Data] = useState('');
   const [pdfFileSize, setPdfFileSize] = useState(0);
   const [savingSubmission, setSavingSubmission] = useState(false);
+  const [submissionStep, setSubmissionStep] = useState<1 | 2 | 3 | 4>(1);
+  const [iftGroup, setIftGroup] = useState<0 | 1 | 2 | 3 | 'all'>(0);
+  const submissionTopRef = useRef<HTMLDivElement | null>(null);
+  const scrollSubmissionToTop = useCallback(() => {
+    requestAnimationFrame(() => {
+      submissionTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, []);
+  const goToSubmissionStep = useCallback(
+    (step: 1 | 2 | 3 | 4) => {
+      setSubmissionStep(step);
+      scrollSubmissionToTop();
+    },
+    [scrollSubmissionToTop],
+  );
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
 
   const loadStudentData = useCallback(async () => {
@@ -857,452 +874,684 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     </div>
                   )}
 
-                  <div className="grid lg:grid-cols-12 gap-6 items-start">
-                    {/* Left Column: Problem Statement + Proposed Solution */}
-                    <div className="lg:col-span-7 space-y-6">
-                      {/* Step 1: Select Problem Statement */}
-                      <div className="paper-card rounded-2xl p-6 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <span className="w-7 h-7 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] font-mono-code text-xs font-bold text-[#B83B20] flex items-center justify-center shrink-0">
-                              01
-                            </span>
+                  <div ref={submissionTopRef} className="grid lg:grid-cols-12 gap-6 items-start scroll-mt-6">
+                    {/* Left Column: Stepper + Active Step Workspace */}
+                    <div className="lg:col-span-8 space-y-4">
+                      {/* Clean Segmented Stepper */}
+                      <div className="paper-card rounded-2xl p-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {(
+                          [
+                            {
+                              step: 1 as const,
+                              label: 'Problem',
+                              done: Boolean(selectedPsId),
+                            },
+                            {
+                              step: 2 as const,
+                              label: 'Solution',
+                              done: proposedSolution.trim().length >= 300,
+                            },
+                            {
+                              step: 3 as const,
+                              label: `IFT (${iftCompletedCount}/12)`,
+                              done: iftCompletedCount === IFT_QUESTIONS.length,
+                            },
+                            {
+                              step: 4 as const,
+                              label: 'PDF & Submit',
+                              done: Boolean(pdfBase64Data || submission?.hasPdf),
+                            },
+                          ]
+                        ).map((item) => {
+                          const active = submissionStep === item.step;
+                          return (
+                            <button
+                              key={item.step}
+                              type="button"
+                              onClick={() => goToSubmissionStep(item.step)}
+                              className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-[#171412] text-[#FFFDF9] shadow-xs'
+                                  : item.done
+                                  ? 'bg-[#E9F3EF]/70 text-[#215747] hover:bg-[#E9F3EF]'
+                                  : 'text-[#635B52] hover:bg-[#FAF7F2] hover:text-[#171412]'
+                              }`}
+                            >
+                              <span
+                                className={`w-5 h-5 rounded-full font-mono-code text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                  active
+                                    ? 'bg-[#E85D3F] text-[#FFFDF9]'
+                                    : item.done
+                                    ? 'bg-[#2A6F5B] text-[#FFFDF9]'
+                                    : 'bg-[#EFE9DE] text-[#635B52]'
+                                }`}
+                              >
+                                {item.done && !active ? '✓' : item.step}
+                              </span>
+                              <span className="truncate">{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* STEP 1: Select Problem Statement */}
+                      {submissionStep === 1 && (
+                        <div className="paper-card rounded-2xl p-6 sm:p-7 space-y-5">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
-                              <h2 className="font-display font-bold text-base text-[#171412]">
+                              <span className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#B83B20]">
+                                Step 01 of 04
+                              </span>
+                              <h2 className="font-display font-bold text-lg text-[#171412] mt-0.5">
                                 Select Problem Statement *
                               </h2>
-                              <p className="text-xs text-[#635B52]">
-                                Enter your PS ID to select a published challenge.
+                              <p className="text-xs text-[#635B52] mt-0.5">
+                                Enter your published Problem Statement ID to link your team&apos;s challenge.
                               </p>
                             </div>
+                            {selectedProblemObj && (
+                              <span className="font-mono-code text-xs font-bold px-3 py-1 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747]">
+                                {selectedProblemObj.psId}
+                              </span>
+                            )}
                           </div>
+
+                          <div className="space-y-2.5 pt-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
+                                Enter PS ID
+                              </span>
+                              <span className="font-mono-code text-[10px] text-[#8C8275]">
+                                Format: TH2K26 - PS - 265
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                              <div className="flex items-center gap-1">
+                                {[0, 1, 2, 3, 4, 5].map((idx) => (
+                                  <input
+                                    key={idx}
+                                    ref={(el) => {
+                                      psBoxRefs.current[idx] = el;
+                                    }}
+                                    type="text"
+                                    inputMode="text"
+                                    maxLength={1}
+                                    aria-label={`PS ID character ${idx + 1}`}
+                                    value={psIdChars[idx]}
+                                    onChange={(e) => handlePsBoxChange(idx, e.target.value)}
+                                    onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
+                                    onPaste={(e) => handlePsBoxPaste(idx, e)}
+                                    onFocus={(e) => e.target.select()}
+                                    className="w-7 h-9 sm:w-9 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:bg-[#FFFDF9] focus:ring-2 focus:ring-[#E85D3F]/15 transition-all"
+                                  />
+                                ))}
+                              </div>
+
+                              <span className="font-mono-code font-bold text-sm text-[#8C8275] px-0.5">
+                                -
+                              </span>
+
+                              <div className="flex items-center gap-1">
+                                {[6, 7].map((idx) => (
+                                  <input
+                                    key={idx}
+                                    ref={(el) => {
+                                      psBoxRefs.current[idx] = el;
+                                    }}
+                                    type="text"
+                                    inputMode="text"
+                                    maxLength={1}
+                                    aria-label={`PS ID character ${idx + 1}`}
+                                    value={psIdChars[idx]}
+                                    onChange={(e) => handlePsBoxChange(idx, e.target.value)}
+                                    onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
+                                    onPaste={(e) => handlePsBoxPaste(idx, e)}
+                                    onFocus={(e) => e.target.select()}
+                                    className="w-7 h-9 sm:w-9 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:bg-[#FFFDF9] focus:ring-2 focus:ring-[#E85D3F]/15 transition-all"
+                                  />
+                                ))}
+                              </div>
+
+                              <span className="font-mono-code font-bold text-sm text-[#8C8275] px-0.5">
+                                -
+                              </span>
+
+                              <div className="flex items-center gap-1">
+                                {[8, 9, 10].map((idx) => (
+                                  <input
+                                    key={idx}
+                                    ref={(el) => {
+                                      psBoxRefs.current[idx] = el;
+                                    }}
+                                    type="text"
+                                    inputMode="text"
+                                    maxLength={1}
+                                    aria-label={`PS ID character ${idx + 1}`}
+                                    value={psIdChars[idx]}
+                                    onChange={(e) => handlePsBoxChange(idx, e.target.value)}
+                                    onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
+                                    onPaste={(e) => handlePsBoxPaste(idx, e)}
+                                    onFocus={(e) => e.target.select()}
+                                    className="w-7 h-9 sm:w-9 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:bg-[#FFFDF9] focus:ring-2 focus:ring-[#E85D3F]/15 transition-all"
+                                  />
+                                ))}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={handleSelectByPsId}
+                                className="w-full sm:w-auto sm:ml-auto px-4 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors shrink-0 cursor-pointer"
+                              >
+                                Select Statement
+                              </button>
+                            </div>
+
+                            {psLookupError && (
+                              <p className="text-xs font-medium text-[#B83B20]">{psLookupError}</p>
+                            )}
+                          </div>
+
                           {selectedProblemObj && (
-                            <span className="font-mono-code text-xs font-bold px-3 py-1 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] text-[#B83B20]">
-                              {selectedProblemObj.psId}
-                            </span>
+                            <div className="rounded-xl bg-[#E9F3EF]/55 border border-[#CBE2D8] p-4 flex items-start justify-between gap-3">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-mono-code text-[11px] font-bold text-[#215747]">
+                                    {selectedProblemObj.psId}
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-[#2A6F5B]">
+                                    {selectedProblemObj.domain}
+                                  </span>
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FFFDF9] border border-[#CBE2D8] text-[#635B52]">
+                                    {selectedProblemObj.category}
+                                  </span>
+                                </div>
+                                <div className="font-semibold text-sm text-[#171412] leading-snug">
+                                  {selectedProblemObj.title}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPsId('');
+                                  setPsIdChars(Array(11).fill(''));
+                                  setPsLookupError(null);
+                                  psBoxRefs.current[0]?.focus();
+                                }}
+                                className="text-[11px] font-semibold text-[#635B52] hover:text-[#B83B20] px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] shrink-0 cursor-pointer"
+                              >
+                                Change
+                              </button>
+                            </div>
                           )}
-                        </div>
 
-                        {/* Quick Select by PS ID (OTP-style character boxes) */}
-                        <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-3.5 space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#635B52]">
-                              Enter PS ID
-                            </span>
-                            <span className="font-mono-code text-[10px] text-[#8C8275]">
-                              Format: TH2K26 - PS - 265
-                            </span>
-                          </div>
+                          {publishedProblems.length === 0 && (
+                            <p className="text-xs text-[#8C8275] pt-1">
+                              No Problem Statements have been published yet. Please check back once the organizing committee publishes them.
+                            </p>
+                          )}
 
-                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                            {/* Group 1: 6 chars (e.g. TH2K26) */}
-                            <div className="flex items-center gap-1">
-                              {[0, 1, 2, 3, 4, 5].map((idx) => (
-                                <input
-                                  key={idx}
-                                  ref={(el) => {
-                                    psBoxRefs.current[idx] = el;
-                                  }}
-                                  type="text"
-                                  inputMode="text"
-                                  maxLength={1}
-                                  aria-label={`PS ID character ${idx + 1}`}
-                                  value={psIdChars[idx]}
-                                  onChange={(e) => handlePsBoxChange(idx, e.target.value)}
-                                  onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
-                                  onPaste={(e) => handlePsBoxPaste(idx, e)}
-                                  onFocus={(e) => e.target.select()}
-                                  className="w-7 h-9 sm:w-8 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/20 transition-all"
-                                />
-                              ))}
-                            </div>
-
-                            <span className="font-mono-code font-bold text-sm text-[#8C8275] px-0.5">
-                              -
-                            </span>
-
-                            {/* Group 2: 2 chars (e.g. PS) */}
-                            <div className="flex items-center gap-1">
-                              {[6, 7].map((idx) => (
-                                <input
-                                  key={idx}
-                                  ref={(el) => {
-                                    psBoxRefs.current[idx] = el;
-                                  }}
-                                  type="text"
-                                  inputMode="text"
-                                  maxLength={1}
-                                  aria-label={`PS ID character ${idx + 1}`}
-                                  value={psIdChars[idx]}
-                                  onChange={(e) => handlePsBoxChange(idx, e.target.value)}
-                                  onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
-                                  onPaste={(e) => handlePsBoxPaste(idx, e)}
-                                  onFocus={(e) => e.target.select()}
-                                  className="w-7 h-9 sm:w-8 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/20 transition-all"
-                                />
-                              ))}
-                            </div>
-
-                            <span className="font-mono-code font-bold text-sm text-[#8C8275] px-0.5">
-                              -
-                            </span>
-
-                            {/* Group 3: 3 chars (e.g. 265) */}
-                            <div className="flex items-center gap-1">
-                              {[8, 9, 10].map((idx) => (
-                                <input
-                                  key={idx}
-                                  ref={(el) => {
-                                    psBoxRefs.current[idx] = el;
-                                  }}
-                                  type="text"
-                                  inputMode="text"
-                                  maxLength={1}
-                                  aria-label={`PS ID character ${idx + 1}`}
-                                  value={psIdChars[idx]}
-                                  onChange={(e) => handlePsBoxChange(idx, e.target.value)}
-                                  onKeyDown={(e) => handlePsBoxKeyDown(idx, e)}
-                                  onPaste={(e) => handlePsBoxPaste(idx, e)}
-                                  onFocus={(e) => e.target.select()}
-                                  className="w-7 h-9 sm:w-8 sm:h-10 text-center font-mono-code text-xs sm:text-sm font-bold uppercase rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:ring-2 focus:ring-[#E85D3F]/20 transition-all"
-                                />
-                              ))}
-                            </div>
-
+                          <div className="flex justify-end pt-3 border-t border-[#EFE9DE]">
                             <button
                               type="button"
-                              onClick={handleSelectByPsId}
-                              className="w-full sm:w-auto sm:ml-auto px-4 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors shrink-0 cursor-pointer"
+                              onClick={() => goToSubmissionStep(2)}
+                              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer"
                             >
-                              Select Statement
+                              Next: Proposed Solution
+                              <ArrowRight className="w-3.5 h-3.5" />
                             </button>
                           </div>
-
-                          {psLookupError && (
-                            <p className="text-xs font-medium text-[#B83B20]">{psLookupError}</p>
-                          )}
                         </div>
+                      )}
 
-                        {/* Currently Selected Statement Preview */}
-                        {selectedProblemObj && (
-                          <div className="rounded-xl bg-[#FCEEE9]/55 border border-[#E85D3F] ring-2 ring-[#E85D3F]/15 p-3.5 flex items-start justify-between gap-3">
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-mono-code text-[11px] font-bold text-[#B83B20]">
-                                  {selectedProblemObj.psId}
-                                </span>
-                                <span className="text-[11px] font-semibold text-[#2A6F5B]">
-                                  {selectedProblemObj.domain}
-                                </span>
-                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FFFDF9] border border-[#E4DDD0] text-[#635B52]">
-                                  {selectedProblemObj.category}
-                                </span>
-                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#E9F3EF] border border-[#CBE2D8] text-[#215747]">
-                                  Selected
-                                </span>
-                              </div>
-                              <div className="font-semibold text-sm text-[#171412] leading-snug">
-                                {selectedProblemObj.title}
-                              </div>
+                      {/* STEP 2: Proposed Solution */}
+                      {submissionStep === 2 && (
+                        <div className="paper-card rounded-2xl p-6 sm:p-7 space-y-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <span className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#B83B20]">
+                                Step 02 of 04
+                              </span>
+                              <h2 className="font-display font-bold text-lg text-[#171412] mt-0.5">
+                                Proposed Solution *
+                              </h2>
+                              <p className="text-xs text-[#635B52] mt-0.5">
+                                Describe your technical architecture, workflow, tech stack, and expected impact. Direct typing only.
+                              </p>
                             </div>
+                            <span
+                              className={`font-mono-code text-[11px] font-semibold px-3 py-1 rounded-full border shrink-0 ${
+                                proposedSolution.trim().length >= 300
+                                  ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  : proposedSolution.trim().length > 0
+                                  ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                  : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
+                              }`}
+                            >
+                              {proposedSolution.trim().length} / 10000 (min 300)
+                            </span>
+                          </div>
+
+                          <textarea
+                            required
+                            minLength={300}
+                            maxLength={10000}
+                            rows={9}
+                            value={proposedSolution}
+                            onChange={(e) => setProposedSolution(e.target.value)}
+                            onCopy={(e) => e.preventDefault()}
+                            onPaste={(e) => e.preventDefault()}
+                            onCut={(e) => e.preventDefault()}
+                            onContextMenu={(e) => e.preventDefault()}
+                            onKeyDown={(e) => {
+                              if (
+                                (e.ctrlKey || e.metaKey) &&
+                                ['c', 'v', 'x'].includes(e.key.toLowerCase())
+                              ) {
+                                e.preventDefault();
+                              }
+                            }}
+                            placeholder="Describe your proposed technical solution, workflow, tech stack, and expected outcomes (minimum 300 characters)..."
+                            className="w-full px-4 py-3 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:bg-[#FFFDF9] leading-relaxed transition-colors"
+                          />
+
+                          <div className="h-1.5 w-full rounded-full bg-[#EFE9DE] overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-200 ${
+                                proposedSolution.trim().length >= 300
+                                  ? 'bg-[#2A6F5B]'
+                                  : 'bg-[#E85D3F]'
+                              }`}
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round((proposedSolution.trim().length / 300) * 100)
+                                )}%`,
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#EFE9DE]">
+                            <button
+                              type="button"
+                              onClick={() => goToSubmissionStep(1)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-[#171412] text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              Back
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => goToSubmissionStep(3)}
+                              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              Next: IFT 12 Questions
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* STEP 3: IFT Submission – 12 Questions */}
+                      {submissionStep === 3 && (
+                        <div className="paper-card rounded-2xl p-6 sm:p-7 space-y-5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <span className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#B83B20]">
+                                Step 03 of 04
+                              </span>
+                              <h2 className="font-display font-bold text-lg text-[#171412] mt-0.5">
+                                IFT Submission &ndash; 12 Questions *
+                              </h2>
+                              <p className="text-xs text-[#635B52] mt-0.5">
+                                Answer all 12 official IFT questions within the recommended word limits. Direct typing only (copy/paste disabled).
+                              </p>
+                            </div>
+                            <span
+                              className={`font-mono-code text-[11px] font-bold px-3 py-1 rounded-full border ${
+                                iftCompletedCount === IFT_QUESTIONS.length
+                                  ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                  : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
+                              }`}
+                            >
+                              {iftCompletedCount} / {IFT_QUESTIONS.length} Completed
+                            </span>
+                          </div>
+
+                          {/* Question Group Filter */}
+                          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[#FAF7F2] border border-[#E4DDD0]">
+                            {(
+                              [
+                                { id: 0 as const, label: 'Q1–Q3 · Problem & Idea' },
+                                { id: 1 as const, label: 'Q4–Q6 · Execution' },
+                                { id: 2 as const, label: 'Q7–Q9 · Impact & Team' },
+                                { id: 3 as const, label: 'Q10–Q12 · Pitch' },
+                                { id: 'all' as const, label: 'View All 12' },
+                              ]
+                            ).map((tab) => {
+                              const active = iftGroup === tab.id;
+                              return (
+                                <button
+                                  key={String(tab.id)}
+                                  type="button"
+                                  onClick={() => setIftGroup(tab.id)}
+                                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                                    active
+                                      ? 'bg-[#FFFDF9] text-[#171412] shadow-xs border border-[#E4DDD0]'
+                                      : 'text-[#635B52] hover:text-[#171412]'
+                                  }`}
+                                >
+                                  {tab.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Questions List */}
+                          <div className="divide-y divide-[#EFE9DE]">
+                            {(iftGroup === 'all'
+                              ? IFT_QUESTIONS
+                              : IFT_QUESTIONS.slice(iftGroup * 3, iftGroup * 3 + 3)
+                            ).map((q) => {
+                              const ans = iftAnswers[q.id] || '';
+                              const words = countWords(ans);
+                              const inRange = words >= q.minWords && words <= q.maxWords;
+                              const overMax = words > q.maxWords;
+                              const pct = Math.min(100, Math.round((words / q.maxWords) * 100));
+                              return (
+                                <div key={q.id} className="py-5 first:pt-1 last:pb-1 space-y-2.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <span
+                                        className={`font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                          inRange
+                                            ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                            : overMax
+                                            ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                            : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
+                                        }`}
+                                      >
+                                        Q{String(q.number).padStart(2, '0')}
+                                      </span>
+                                      <span className="font-display font-bold text-sm text-[#171412]">
+                                        {q.title}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                        inRange
+                                          ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                          : overMax
+                                          ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                          : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
+                                      }`}
+                                    >
+                                      {words} / {q.minWords}&ndash;{q.maxWords} words
+                                    </span>
+                                  </div>
+
+                                  <p className="text-xs text-[#4A433B] leading-relaxed">
+                                    {q.question}
+                                  </p>
+
+                                  <textarea
+                                    required
+                                    rows={4}
+                                    value={ans}
+                                    onChange={(e) =>
+                                      setIftAnswers((prev) => ({
+                                        ...prev,
+                                        [q.id]: e.target.value,
+                                      }))
+                                    }
+                                    onCopy={(e) => e.preventDefault()}
+                                    onPaste={(e) => e.preventDefault()}
+                                    onCut={(e) => e.preventDefault()}
+                                    onDrop={(e) => e.preventDefault()}
+                                    onContextMenu={(e) => e.preventDefault()}
+                                    onKeyDown={(e) => {
+                                      if (
+                                        (e.ctrlKey || e.metaKey) &&
+                                        ['c', 'v', 'x'].includes(e.key.toLowerCase())
+                                      ) {
+                                        e.preventDefault();
+                                      }
+                                    }}
+                                    placeholder={`Write your answer (${q.minWords}–${q.maxWords} words)...`}
+                                    className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] focus:bg-[#FFFDF9] leading-relaxed transition-colors"
+                                  />
+
+                                  <div className="h-1 w-full rounded-full bg-[#EFE9DE] overflow-hidden">
+                                    <div
+                                      className={`h-full transition-all duration-200 ${
+                                        inRange
+                                          ? 'bg-[#2A6F5B]'
+                                          : overMax
+                                          ? 'bg-[#B83B20]'
+                                          : 'bg-[#E85D3F]'
+                                      }`}
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#EFE9DE]">
                             <button
                               type="button"
                               onClick={() => {
-                                setSelectedPsId('');
-                                setPsIdChars(Array(11).fill(''));
-                                setPsLookupError(null);
-                                psBoxRefs.current[0]?.focus();
+                                if (typeof iftGroup === 'number' && iftGroup > 0) {
+                                  setIftGroup((iftGroup - 1) as 0 | 1 | 2);
+                                  scrollSubmissionToTop();
+                                } else {
+                                  goToSubmissionStep(2);
+                                }
                               }}
-                              className="text-[11px] font-semibold text-[#635B52] hover:text-[#B83B20] px-2.5 py-1 rounded-lg bg-[#FFFDF9] border border-[#E4DDD0] shrink-0 cursor-pointer"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-[#171412] text-xs font-semibold transition-colors cursor-pointer"
                             >
-                              Change
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              {typeof iftGroup === 'number' && iftGroup > 0 ? 'Previous 3' : 'Back'}
                             </button>
-                          </div>
-                        )}
 
-                        {publishedProblems.length === 0 && (
-                          <div className="rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] p-6 text-center text-xs text-[#635B52]">
-                            No Problem Statements have been published yet. Please check back once
-                            the organizing committee publishes them.
+                            {typeof iftGroup === 'number' && iftGroup < 3 ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIftGroup((iftGroup + 1) as 1 | 2 | 3);
+                                  scrollSubmissionToTop();
+                                }}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer"
+                              >
+                                Next 3 Questions
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => goToSubmissionStep(4)}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#171412] hover:bg-[#E85D3F] text-[#FFFDF9] text-xs font-semibold transition-colors cursor-pointer"
+                              >
+                                Next: Upload Project PDF
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
-                        )}
-                      </div>
-
-                      {/* Step 2: Proposed Solution */}
-                      <div className="paper-card rounded-2xl p-6 space-y-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <span className="w-7 h-7 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] font-mono-code text-xs font-bold text-[#B83B20] flex items-center justify-center shrink-0">
-                              02
-                            </span>
-                            <div>
-                              <h2 className="font-display font-bold text-base text-[#171412]">
-                                Proposed Solution *
-                              </h2>
-                              <p className="text-xs text-[#635B52]">
-                                Describe your architecture, approach, and impact.
-                              </p>
-                            </div>
-                          </div>
-                          <span
-                            className={`font-mono-code text-[11px] shrink-0 ${
-                              proposedSolution.trim().length > 0 && proposedSolution.trim().length < 300
-                                ? 'text-[#B83B20] font-semibold'
-                                : 'text-[#8C8275]'
-                            }`}
-                          >
-                            {proposedSolution.trim().length} / 10000 (min 300)
-                          </span>
                         </div>
-                        <textarea
-                          required
-                          minLength={300}
-                          maxLength={10000}
-                          rows={5}
-                          value={proposedSolution}
-                          onChange={(e) => setProposedSolution(e.target.value)}
-                          onCopy={(e) => e.preventDefault()}
-                          onPaste={(e) => e.preventDefault()}
-                          onCut={(e) => e.preventDefault()}
-                          onContextMenu={(e) => e.preventDefault()}
-                          onKeyDown={(e) => {
-                            if (
-                              (e.ctrlKey || e.metaKey) &&
-                              ['c', 'v', 'x'].includes(e.key.toLowerCase())
-                            ) {
-                              e.preventDefault();
-                            }
-                          }}
-                          placeholder="Describe your proposed technical solution, workflow, tech stack, and expected outcomes (minimum 300 characters)..."
-                          className="w-full px-4 py-3 text-sm rounded-xl bg-[#FAF7F2] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F]"
-                        />
-                      </div>
-                    </div>
+                      )}
 
-                    {/* Right Column: Upload PDF + Submission Summary */}
-                    <div className="lg:col-span-5 space-y-6">
-                      {/* Step 3: Upload Project PDF */}
-                      <div className="paper-card rounded-2xl p-6 space-y-4">
-                        <div className="flex items-center gap-3">
-                          <span className="w-7 h-7 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] font-mono-code text-xs font-bold text-[#B83B20] flex items-center justify-center shrink-0">
-                            03
-                          </span>
+                      {/* STEP 4: Upload Project PDF */}
+                      {submissionStep === 4 && (
+                        <div className="paper-card rounded-2xl p-6 sm:p-7 space-y-5">
                           <div>
-                            <h2 className="font-display font-bold text-base text-[#171412]">
+                            <span className="font-mono-code text-[10px] font-bold uppercase tracking-wider text-[#B83B20]">
+                              Step 04 of 04
+                            </span>
+                            <h2 className="font-display font-bold text-lg text-[#171412] mt-0.5">
                               Upload Project PDF *
                             </h2>
-                            <p className="text-xs text-[#635B52]">
+                            <p className="text-xs text-[#635B52] mt-0.5">
                               PDF only (max 3 MB) &bull; Saved as{' '}
                               <span className="font-mono-code font-semibold text-[#171412]">
                                 {team ? `${team.teamId}.pdf` : 'TEAM-ID.pdf'}
                               </span>
                             </p>
                           </div>
+
+                          <label className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-[#DFD7C8] hover:border-[#E85D3F] bg-[#FAF7F2] p-10 text-center cursor-pointer transition-colors">
+                            <div className="w-11 h-11 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center">
+                              <FileUp className="w-5 h-5 text-[#E85D3F]" />
+                            </div>
+                            <div className="text-xs font-semibold text-[#171412]">
+                              {pdfFileName
+                                ? `${pdfFileName} (${(pdfFileSize / 1024).toFixed(1)} KB)`
+                                : submission?.hasPdf
+                                ? `Current: ${submission.pdfFilename} — Click to replace`
+                                : 'Click to upload Project PDF'}
+                            </div>
+                            <span className="font-mono-code text-[10px] text-[#8C8275]">
+                              .pdf only &bull; max 3 MB
+                            </span>
+                            <input
+                              type="file"
+                              accept=".pdf,application/pdf"
+                              onChange={handlePdfSelect}
+                              className="hidden"
+                            />
+                          </label>
+
+                          <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#EFE9DE]">
+                            <button
+                              type="button"
+                              onClick={() => goToSubmissionStep(3)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FAF7F2] hover:bg-[#EFE9DE] border border-[#E4DDD0] text-[#171412] text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              Back to IFT Questions
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={
+                                savingSubmission ||
+                                !selectedPsId ||
+                                proposedSolution.trim().length < 300 ||
+                                iftCompletedCount < IFT_QUESTIONS.length ||
+                                (!pdfBase64Data && !submission?.hasPdf)
+                              }
+                              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
+                            >
+                              {savingSubmission ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Send className="w-4 h-4" />
+                              )}
+                              {submission ? 'Update Project Submission' : 'Submit Project'}
+                            </button>
+                          </div>
                         </div>
+                      )}
+                    </div>
 
-                        <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#DFD7C8] hover:border-[#E85D3F] bg-[#FAF7F2] p-6 text-center cursor-pointer transition-colors">
-                          <div className="w-10 h-10 rounded-full bg-[#FCEEE9] border border-[#F3D2C9] flex items-center justify-center">
-                            <FileUp className="w-5 h-5 text-[#E85D3F]" />
-                          </div>
-                          <div className="text-xs font-semibold text-[#171412]">
-                            {pdfFileName
-                              ? `${pdfFileName} (${(pdfFileSize / 1024).toFixed(1)} KB)`
-                              : submission?.hasPdf
-                              ? `Current: ${submission.pdfFilename} — Click to replace`
-                              : 'Click to upload Project PDF'}
-                          </div>
-                          <span className="font-mono-code text-[10px] text-[#8C8275]">
-                            .pdf only &bull; max 3 MB
-                          </span>
-                          <input
-                            type="file"
-                            accept=".pdf,application/pdf"
-                            onChange={handlePdfSelect}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
-
-                      {/* Submission Checklist & Action */}
-                      <div className="paper-card rounded-2xl p-6 space-y-4">
+                    {/* Right Column: Sticky Submission Checklist */}
+                    <div className="lg:col-span-4 lg:sticky lg:top-6 paper-card rounded-2xl p-5 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
                         <h3 className="font-display font-bold text-sm text-[#171412]">
                           Submission Checklist
                         </h3>
-                        <div className="space-y-2.5 text-xs">
-                          <div className="flex items-center gap-2">
-                            <CheckCircle2
-                              className={`w-4 h-4 shrink-0 ${
-                                selectedPsId ? 'text-[#2A6F5B]' : 'text-[#CFC5B4]'
-                              }`}
-                            />
-                            <span className={selectedPsId ? 'text-[#171412] font-medium' : 'text-[#8C8275]'}>
-                              Problem Statement selected
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <CheckCircle2
-                              className={`w-4 h-4 shrink-0 ${
-                                proposedSolution.trim().length >= 20
-                                  ? 'text-[#2A6F5B]'
-                                  : 'text-[#CFC5B4]'
-                              }`}
-                            />
-                            <span
-                              className={
-                                proposedSolution.trim().length >= 20
-                                  ? 'text-[#171412] font-medium'
-                                  : 'text-[#8C8275]'
-                              }
-                            >
-                              Proposed Solution (min 20 chars)
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <CheckCircle2
-                              className={`w-4 h-4 shrink-0 ${
-                                iftCompletedCount === IFT_QUESTIONS.length
-                                  ? 'text-[#2A6F5B]'
-                                  : 'text-[#CFC5B4]'
-                              }`}
-                            />
-                            <span
-                              className={
-                                iftCompletedCount === IFT_QUESTIONS.length
-                                  ? 'text-[#171412] font-medium'
-                                  : 'text-[#8C8275]'
-                              }
-                            >
-                              IFT 12 Questions ({iftCompletedCount} / {IFT_QUESTIONS.length} in word range)
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <CheckCircle2
-                              className={`w-4 h-4 shrink-0 ${
-                                pdfBase64Data || submission?.hasPdf
-                                  ? 'text-[#2A6F5B]'
-                                  : 'text-[#CFC5B4]'
-                              }`}
-                            />
-                            <span
-                              className={
-                                pdfBase64Data || submission?.hasPdf
-                                  ? 'text-[#171412] font-medium'
-                                  : 'text-[#8C8275]'
-                              }
-                            >
-                              Project PDF attached (max 3 MB)
-                            </span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={
-                            savingSubmission ||
-                            !selectedPsId ||
-                            iftCompletedCount < IFT_QUESTIONS.length
-                          }
-                          className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
-                        >
-                          {savingSubmission ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Send className="w-4 h-4" />
-                          )}
-                          {submission ? 'Update Project Submission' : 'Submit Project'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Step 4: IFT Submission – 12 Questions */}
-                  <div className="paper-card rounded-2xl p-6 space-y-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
-                      <div className="flex items-center gap-3">
-                        <span className="w-7 h-7 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] font-mono-code text-xs font-bold text-[#B83B20] flex items-center justify-center shrink-0">
-                          04
+                        <span className="font-mono-code text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#E4DDD0] text-[#635B52]">
+                          {[
+                            Boolean(selectedPsId),
+                            proposedSolution.trim().length >= 300,
+                            iftCompletedCount === IFT_QUESTIONS.length,
+                            Boolean(pdfBase64Data || submission?.hasPdf),
+                          ].filter(Boolean).length}{' '}
+                          / 4 Ready
                         </span>
-                        <div>
-                          <h2 className="font-display font-bold text-base text-[#171412]">
-                            IFT Submission &ndash; 12 Questions *
-                          </h2>
-                          <p className="text-xs text-[#635B52]">
-                            Answer all 12 official IFT questions within the recommended word limits.
-                          </p>
-                        </div>
                       </div>
-                      <span
-                        className={`font-mono-code text-[11px] font-bold px-3 py-1 rounded-full border ${
-                          iftCompletedCount === IFT_QUESTIONS.length
-                            ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
-                            : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
-                        }`}
-                      >
-                        {iftCompletedCount} / {IFT_QUESTIONS.length} Completed
-                      </span>
-                    </div>
 
-                    <div className="grid md:grid-cols-2 gap-5">
-                      {IFT_QUESTIONS.map((q) => {
-                        const ans = iftAnswers[q.id] || '';
-                        const words = countWords(ans);
-                        const inRange = words >= q.minWords && words <= q.maxWords;
-                        const overMax = words > q.maxWords;
-                        return (
-                          <div
-                            key={q.id}
-                            className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-2.5 flex flex-col justify-between"
+                      <div className="space-y-1.5 text-xs">
+                        {(
+                          [
+                            {
+                              step: 1 as const,
+                              done: Boolean(selectedPsId),
+                              title: 'Problem Statement',
+                              detail: selectedPsId || 'Not selected',
+                            },
+                            {
+                              step: 2 as const,
+                              done: proposedSolution.trim().length >= 300,
+                              title: 'Proposed Solution',
+                              detail: `${proposedSolution.trim().length} / 300+ chars`,
+                            },
+                            {
+                              step: 3 as const,
+                              done: iftCompletedCount === IFT_QUESTIONS.length,
+                              title: 'IFT 12 Questions',
+                              detail: `${iftCompletedCount} / ${IFT_QUESTIONS.length} in range`,
+                            },
+                            {
+                              step: 4 as const,
+                              done: Boolean(pdfBase64Data || submission?.hasPdf),
+                              title: 'Project PDF',
+                              detail:
+                                pdfFileName ||
+                                (submission?.hasPdf ? submission.pdfFilename : 'Max 3 MB'),
+                            },
+                          ]
+                        ).map((item) => (
+                          <button
+                            key={item.step}
+                            type="button"
+                            onClick={() => setSubmissionStep(item.step)}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              submissionStep === item.step
+                                ? 'bg-[#FAF7F2] border-[#171412]/25'
+                                : 'bg-transparent border-transparent hover:bg-[#FAF7F2]'
+                            }`}
                           >
-                            <div className="space-y-1.5">
-                              <div className="flex items-start justify-between gap-2">
-                                <span className="font-display font-bold text-xs text-[#171412]">
-                                  {q.number}. {q.title}
-                                </span>
-                                <span
-                                  className={`font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
-                                    inRange
-                                      ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
-                                      : overMax
-                                      ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
-                                      : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#635B52]'
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <CheckCircle2
+                                className={`w-4 h-4 shrink-0 ${
+                                  item.done ? 'text-[#2A6F5B]' : 'text-[#CFC5B4]'
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <div
+                                  className={`font-medium truncate ${
+                                    item.done ? 'text-[#171412]' : 'text-[#635B52]'
                                   }`}
                                 >
-                                  {words} / {q.minWords}&ndash;{q.maxWords} words
-                                </span>
+                                  {item.title}
+                                </div>
+                                <div className="font-mono-code text-[10px] text-[#8C8275] truncate">
+                                  {item.detail}
+                                </div>
                               </div>
-                              <p className="text-xs text-[#4A433B] leading-relaxed">
-                                {q.question}
-                              </p>
                             </div>
-                            <textarea
-                              required
-                              rows={4}
-                              value={ans}
-                              onChange={(e) =>
-                                setIftAnswers((prev) => ({
-                                  ...prev,
-                                  [q.id]: e.target.value,
-                                }))
-                              }
-                              onCopy={(e) => e.preventDefault()}
-                              onPaste={(e) => e.preventDefault()}
-                              onCut={(e) => e.preventDefault()}
-                              onDrop={(e) => e.preventDefault()}
-                              onContextMenu={(e) => e.preventDefault()}
-                              onKeyDown={(e) => {
-                                if (
-                                  (e.ctrlKey || e.metaKey) &&
-                                  ['c', 'v', 'x'].includes(e.key.toLowerCase())
-                                ) {
-                                  e.preventDefault();
-                                }
-                              }}
-                              placeholder={`Write your answer (${q.minWords}–${q.maxWords} words)...`}
-                              className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] leading-relaxed"
-                            />
-                          </div>
-                        );
-                      })}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={
+                          savingSubmission ||
+                          !selectedPsId ||
+                          proposedSolution.trim().length < 300 ||
+                          iftCompletedCount < IFT_QUESTIONS.length ||
+                          (!pdfBase64Data && !submission?.hasPdf)
+                        }
+                        className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
+                      >
+                        {savingSubmission ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Send className="w-4 h-4" />
+                        )}
+                        {submission ? 'Update Project Submission' : 'Submit Project'}
+                      </button>
                     </div>
                   </div>
                 </form>
