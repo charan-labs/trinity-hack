@@ -18,6 +18,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { countWords, IFT_QUESTIONS } from '../data/iftQuestions';
 import {
   AttendanceSettingsContent,
   AttendanceStatus,
@@ -799,6 +800,45 @@ export const TeamDetailsPage: React.FC<TeamDetailsPageProps> = ({ teamId }) => {
                   {data.submission.proposedSolution}
                 </div>
               )}
+
+              {data.submission?.iftAnswers &&
+                Object.values(data.submission.iftAnswers).some((v) => String(v || '').trim()) && (
+                  <div className="pt-4 border-t border-[#EFE9DE] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display font-bold text-sm text-[#171412]">
+                        IFT Submission &ndash; 12 Questions
+                      </h3>
+                      <span className="font-mono-code text-[11px] font-semibold text-[#215747] bg-[#E9F3EF] border border-[#CBE2D8] px-2.5 py-0.5 rounded-full">
+                        12 Questions
+                      </span>
+                    </div>
+                    <div className="grid md:grid-cols-2 gap-3.5">
+                      {IFT_QUESTIONS.map((q) => {
+                        const ans = data.submission?.iftAnswers?.[q.id] || '';
+                        const words = countWords(ans);
+                        return (
+                          <div
+                            key={q.id}
+                            className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-display font-bold text-xs text-[#171412]">
+                                {q.number}. {q.title}
+                              </span>
+                              <span className="font-mono-code text-[10px] text-[#635B52]">
+                                {words} words
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#635B52]">{q.question}</p>
+                            <p className="text-xs text-[#171412] leading-relaxed whitespace-pre-line pt-1">
+                              {ans || '—'}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
             </section>
 
             {/* 5. Project PDF Viewer */}

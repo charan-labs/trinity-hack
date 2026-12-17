@@ -2153,7 +2153,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [{ type: 'text', value: actor.teamId }],
         },
         {
-          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution,
+          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution, ift_answers_json,
                        pdf_filename, pdf_size, pptx_filename, pptx_size, submitted_at, updated_at
                 FROM project_submissions WHERE team_id = ?`,
           args: [{ type: 'text', value: actor.teamId }],
@@ -2187,6 +2187,14 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
             psId: String(subRow.ps_id),
             psTitle: String(subRow.ps_title ?? ''),
             proposedSolution: String(subRow.proposed_solution),
+            iftAnswers: (() => {
+              try {
+                const parsed = JSON.parse(String(subRow.ift_answers_json || '{}'));
+                return parsed && typeof parsed === 'object' ? parsed : {};
+              } catch {
+                return {};
+              }
+            })(),
             pdfFilename: String(subRow.pdf_filename ?? ''),
             pdfSize: Number(subRow.pdf_size ?? 0),
             hasPdf: Boolean(subRow.pdf_filename),
@@ -2394,6 +2402,37 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       const body = await readBody(req);
       const psId = String(body.psId ?? '').trim();
       const proposedSolution = String(body.proposedSolution ?? '').trim();
+      const rawIftAnswers =
+        body.iftAnswers && typeof body.iftAnswers === 'object' && !Array.isArray(body.iftAnswers)
+          ? (body.iftAnswers as Record<string, unknown>)
+          : {};
+      const IFT_WORD_LIMITS: Array<{ id: string; min: number; max: number }> = [
+        { id: 'q1', min: 90, max: 120 },
+        { id: 'q2', min: 90, max: 120 },
+        { id: 'q3', min: 90, max: 120 },
+        { id: 'q4', min: 90, max: 120 },
+        { id: 'q5', min: 100, max: 140 },
+        { id: 'q6', min: 100, max: 140 },
+        { id: 'q7', min: 130, max: 150 },
+        { id: 'q8', min: 100, max: 140 },
+        { id: 'q9', min: 80, max: 110 },
+        { id: 'q10', min: 80, max: 110 },
+        { id: 'q11', min: 80, max: 110 },
+        { id: 'q12', min: 130, max: 150 },
+      ];
+      const sanitizedIftAnswers: Record<string, string> = {};
+      for (const rule of IFT_WORD_LIMITS) {
+        const ans = String(rawIftAnswers[rule.id] ?? '').trim();
+        const words = ans ? ans.split(/\s+/).length : 0;
+        if (words < rule.min || words > rule.max) {
+          sendJson(res, 400, {
+            error: `IFT Question ${rule.id.slice(1)} must be between ${rule.min} and ${rule.max} words (currently ${words} words).`,
+          });
+          return;
+        }
+        sanitizedIftAnswers[rule.id] = ans;
+      }
+      const iftAnswersJson = JSON.stringify(sanitizedIftAnswers);
       const pdfFilename = String(body.pdfFilename ?? '').trim();
       const pdfData = String(body.pdfData ?? '').trim();
       const pptxFilename = String(body.pptxFilename ?? '').trim();
@@ -2491,7 +2530,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         await dbExecute([
           {
             sql: `UPDATE project_submissions
-                  SET ps_id = ?, ps_title = ?, proposed_solution = ?,
+                  SET ps_id = ?, ps_title = ?, proposed_solution = ?, ift_answers_json = ?,
                       pdf_filename = ?, pdf_data = ?, pdf_size = ?,
                       pptx_filename = ?, pptx_data = ?, pptx_size = ?,
                       updated_at = ?
@@ -2500,6 +2539,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
               { type: 'text', value: String(psRow.ps_id) },
               { type: 'text', value: String(psRow.title) },
               { type: 'text', value: proposedSolution },
+              { type: 'text', value: iftAnswersJson },
               { type: 'text', value: finalPdfFilename },
               { type: 'text', value: finalPdfData },
               { type: 'integer', value: String(finalPdfSize) },
@@ -2515,16 +2555,17 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         await dbExecute([
           {
             sql: `INSERT INTO project_submissions
-                  (team_id, ps_id, ps_title, proposed_solution,
+                  (team_id, ps_id, ps_title, proposed_solution, ift_answers_json,
                    pdf_filename, pdf_data, pdf_size,
                    pptx_filename, pptx_data, pptx_size,
                    submitted_at, updated_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             args: [
               { type: 'text', value: actor.teamId },
               { type: 'text', value: String(psRow.ps_id) },
               { type: 'text', value: String(psRow.title) },
               { type: 'text', value: proposedSolution },
+              { type: 'text', value: iftAnswersJson },
               { type: 'text', value: finalPdfFilename },
               { type: 'text', value: finalPdfData },
               { type: 'integer', value: String(finalPdfSize) },
@@ -2976,7 +3017,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [{ type: 'text', value: requestedTeamId }],
         },
         {
-          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution,
+          sql: `SELECT id, team_id, ps_id, ps_title, proposed_solution, ift_answers_json,
                        pdf_filename, pdf_size, pptx_filename, pptx_size, submitted_at, updated_at
                 FROM project_submissions WHERE team_id = ?`,
           args: [{ type: 'text', value: requestedTeamId }],
@@ -3010,6 +3051,14 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
             psId: String(subRow.ps_id),
             psTitle: String(subRow.ps_title ?? ''),
             proposedSolution: String(subRow.proposed_solution),
+            iftAnswers: (() => {
+              try {
+                const parsed = JSON.parse(String(subRow.ift_answers_json || '{}'));
+                return parsed && typeof parsed === 'object' ? parsed : {};
+              } catch {
+                return {};
+              }
+            })(),
             pdfFilename: String(subRow.pdf_filename ?? ''),
             pdfSize: Number(subRow.pdf_size ?? 0),
             hasPdf: Boolean(subRow.pdf_filename),

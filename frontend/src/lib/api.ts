@@ -454,6 +454,7 @@ export interface ProjectSubmissionRecord {
   psId: string;
   psTitle: string;
   proposedSolution: string;
+  iftAnswers?: Record<string, string>;
   pdfFilename: string;
   pdfSize: number;
   hasPdf: boolean;
@@ -509,6 +510,7 @@ export async function deleteTeamMember(memberId: number): Promise<void> {
 export async function saveProjectSubmission(input: {
   psId: string;
   proposedSolution: string;
+  iftAnswers?: Record<string, string>;
   pdfFilename?: string;
   pdfData?: string;
   pptxFilename?: string;

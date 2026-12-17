@@ -35,6 +35,12 @@ import {
   TeamMemberRecord,
   updateTeamMember,
 } from '../lib/api';
+import {
+  countWords,
+  EMPTY_IFT_ANSWERS,
+  IFT_QUESTIONS,
+  IftAnswersMap,
+} from '../data/iftQuestions';
 
 type StudentTab = 'team' | 'submission';
 
@@ -81,6 +87,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [psLookupError, setPsLookupError] = useState<string | null>(null);
   const [selectedPsId, setSelectedPsId] = useState('');
   const [proposedSolution, setProposedSolution] = useState('');
+  const [iftAnswers, setIftAnswers] = useState<IftAnswersMap>(EMPTY_IFT_ANSWERS);
   const [pdfFileName, setPdfFileName] = useState('');
   const [pdfBase64Data, setPdfBase64Data] = useState('');
   const [pdfFileSize, setPdfFileSize] = useState(0);
@@ -122,6 +129,12 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           .slice(0, 11);
         setPsIdChars(Array.from({ length: 11 }, (_, i) => clean[i] || ''));
         setProposedSolution(profile.submission.proposedSolution);
+        if (profile.submission.iftAnswers) {
+          setIftAnswers({
+            ...EMPTY_IFT_ANSWERS,
+            ...profile.submission.iftAnswers,
+          });
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load student dashboard.';
@@ -389,11 +402,29 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const iftCompletedCount = useMemo(
+    () =>
+      IFT_QUESTIONS.filter((q) => {
+        const w = countWords(iftAnswers[q.id] || '');
+        return w >= q.minWords && w <= q.maxWords;
+      }).length,
+    [iftAnswers]
+  );
+
   const handleSubmitProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (proposedSolution.trim().length < 300) {
       setError('Proposed solution must be at least 300 characters.');
       return;
+    }
+    for (const q of IFT_QUESTIONS) {
+      const words = countWords(iftAnswers[q.id] || '');
+      if (words < q.minWords || words > q.maxWords) {
+        setError(
+          `IFT Question ${q.number} (${q.title}) must be between ${q.minWords} and ${q.maxWords} words (currently ${words} words).`
+        );
+        return;
+      }
     }
     setSavingSubmission(true);
     setError(null);
@@ -402,6 +433,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
       await saveProjectSubmission({
         psId: selectedPsId,
         proposedSolution,
+        iftAnswers,
         pdfFilename: pdfFileName || undefined,
         pdfData: pdfBase64Data || undefined,
       });
@@ -1128,6 +1160,24 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           <div className="flex items-center gap-2">
                             <CheckCircle2
                               className={`w-4 h-4 shrink-0 ${
+                                iftCompletedCount === IFT_QUESTIONS.length
+                                  ? 'text-[#2A6F5B]'
+                                  : 'text-[#CFC5B4]'
+                              }`}
+                            />
+                            <span
+                              className={
+                                iftCompletedCount === IFT_QUESTIONS.length
+                                  ? 'text-[#171412] font-medium'
+                                  : 'text-[#8C8275]'
+                              }
+                            >
+                              IFT 12 Questions ({iftCompletedCount} / {IFT_QUESTIONS.length} in word range)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2
+                              className={`w-4 h-4 shrink-0 ${
                                 pdfBase64Data || submission?.hasPdf
                                   ? 'text-[#2A6F5B]'
                                   : 'text-[#CFC5B4]'
@@ -1147,7 +1197,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
                         <button
                           type="submit"
-                          disabled={savingSubmission || !selectedPsId}
+                          disabled={
+                            savingSubmission ||
+                            !selectedPsId ||
+                            iftCompletedCount < IFT_QUESTIONS.length
+                          }
                           className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#E85D3F] hover:bg-[#D44A2C] text-[#FFFDF9] text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 transition-colors"
                         >
                           {savingSubmission ? (
@@ -1158,6 +1212,97 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           {submission ? 'Update Project Submission' : 'Submit Project'}
                         </button>
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Step 4: IFT Submission – 12 Questions */}
+                  <div className="paper-card rounded-2xl p-6 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFE9DE]">
+                      <div className="flex items-center gap-3">
+                        <span className="w-7 h-7 rounded-lg bg-[#FCEEE9] border border-[#F3D2C9] font-mono-code text-xs font-bold text-[#B83B20] flex items-center justify-center shrink-0">
+                          04
+                        </span>
+                        <div>
+                          <h2 className="font-display font-bold text-base text-[#171412]">
+                            IFT Submission &ndash; 12 Questions *
+                          </h2>
+                          <p className="text-xs text-[#635B52]">
+                            Answer all 12 official IFT questions within the recommended word limits.
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`font-mono-code text-[11px] font-bold px-3 py-1 rounded-full border ${
+                          iftCompletedCount === IFT_QUESTIONS.length
+                            ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                            : 'bg-[#FAF7F2] border-[#E4DDD0] text-[#635B52]'
+                        }`}
+                      >
+                        {iftCompletedCount} / {IFT_QUESTIONS.length} Completed
+                      </span>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-5">
+                      {IFT_QUESTIONS.map((q) => {
+                        const ans = iftAnswers[q.id] || '';
+                        const words = countWords(ans);
+                        const inRange = words >= q.minWords && words <= q.maxWords;
+                        const overMax = words > q.maxWords;
+                        return (
+                          <div
+                            key={q.id}
+                            className="rounded-2xl bg-[#FAF7F2] border border-[#E4DDD0] p-4 space-y-2.5 flex flex-col justify-between"
+                          >
+                            <div className="space-y-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-display font-bold text-xs text-[#171412]">
+                                  {q.number}. {q.title}
+                                </span>
+                                <span
+                                  className={`font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                                    inRange
+                                      ? 'bg-[#E9F3EF] border-[#CBE2D8] text-[#215747]'
+                                      : overMax
+                                      ? 'bg-[#FCEEE9] border-[#F3D2C9] text-[#B83B20]'
+                                      : 'bg-[#FFFDF9] border-[#E4DDD0] text-[#635B52]'
+                                  }`}
+                                >
+                                  {words} / {q.minWords}&ndash;{q.maxWords} words
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#4A433B] leading-relaxed">
+                                {q.question}
+                              </p>
+                            </div>
+                            <textarea
+                              required
+                              rows={4}
+                              value={ans}
+                              onChange={(e) =>
+                                setIftAnswers((prev) => ({
+                                  ...prev,
+                                  [q.id]: e.target.value,
+                                }))
+                              }
+                              onCopy={(e) => e.preventDefault()}
+                              onPaste={(e) => e.preventDefault()}
+                              onCut={(e) => e.preventDefault()}
+                              onDrop={(e) => e.preventDefault()}
+                              onContextMenu={(e) => e.preventDefault()}
+                              onKeyDown={(e) => {
+                                if (
+                                  (e.ctrlKey || e.metaKey) &&
+                                  ['c', 'v', 'x'].includes(e.key.toLowerCase())
+                                ) {
+                                  e.preventDefault();
+                                }
+                              }}
+                              placeholder={`Write your answer (${q.minWords}–${q.maxWords} words)...`}
+                              className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-[#FFFDF9] border border-[#E4DDD0] text-[#171412] focus:outline-none focus:border-[#E85D3F] leading-relaxed"
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </form>
