@@ -197,7 +197,12 @@ async function dbExecuteInternal(
         const data = (await res.json()) as TursoPipelineResponse;
         const errResult = data.results?.find((r) => r.type === 'error');
         if (errResult?.error?.message) {
-          throw new Error(errResult.error.message);
+          // Turso responded over HTTP; SQL-level errors (e.g. duplicate column, constraint)
+          // must NOT trip the infrastructure circuit breaker.
+          dbConsecutiveFailures = 0;
+          const sqlErr = new Error(errResult.error.message) as Error & { isSqlError?: boolean };
+          sqlErr.isSqlError = true;
+          throw sqlErr;
         }
 
         dbConsecutiveFailures = 0;
@@ -207,10 +212,12 @@ async function dbExecuteInternal(
         return data.results ?? [];
       } catch (err) {
         lastErr = err;
+        const isSqlError = Boolean((err as { isSqlError?: boolean } | null)?.isSqlError);
         const isFetchTransient =
-          err instanceof TypeError ||
-          (err instanceof DOMException && err.name === 'TimeoutError') ||
-          (err instanceof Error && /timeout|network|reset|econn|socket/i.test(err.message));
+          !isSqlError &&
+          (err instanceof TypeError ||
+            (err instanceof DOMException && err.name === 'TimeoutError') ||
+            (err instanceof Error && /timeout|network|reset|econn|socket/i.test(err.message)));
 
         if (attempt < DB_MAX_RETRIES && isFetchTransient) {
           dbRetries += 1;
@@ -218,10 +225,12 @@ async function dbExecuteInternal(
           await new Promise((r) => setTimeout(r, delay));
           continue;
         }
-        dbErrors += 1;
-        dbConsecutiveFailures += 1;
-        if (dbConsecutiveFailures >= DB_CIRCUIT_THRESHOLD) {
-          dbCircuitOpenUntil = Date.now() + DB_CIRCUIT_RESET_MS;
+        if (!isSqlError) {
+          dbErrors += 1;
+          dbConsecutiveFailures += 1;
+          if (dbConsecutiveFailures >= DB_CIRCUIT_THRESHOLD) {
+            dbCircuitOpenUntil = Date.now() + DB_CIRCUIT_RESET_MS;
+          }
         }
         throw err;
       }
