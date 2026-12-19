@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { IncomingMessage } from 'node:http';
+import { redisIncrWithExpire } from './redis.js';
 
 // ============================================================================
 // Configurable Rate Limiting & Exponential Backoff
@@ -105,6 +106,32 @@ export function checkRateLimit(
     remaining: Math.max(0, maxRequests - existing.count),
     retryAfterSec: 0,
   };
+}
+
+export async function checkDistributedRateLimit(
+  bucketKey: string,
+  maxRequests: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  const ttlSec = Math.max(1, Math.ceil(windowMs / 1000));
+  const redisCount = await redisIncrWithExpire(`rl:${bucketKey}`, ttlSec);
+  if (redisCount !== null) {
+    if (redisCount > maxRequests) {
+      return {
+        allowed: false,
+        limit: maxRequests,
+        remaining: 0,
+        retryAfterSec: ttlSec,
+      };
+    }
+    return {
+      allowed: true,
+      limit: maxRequests,
+      remaining: Math.max(0, maxRequests - redisCount),
+      retryAfterSec: 0,
+    };
+  }
+  return checkRateLimit(bucketKey, maxRequests, windowMs);
 }
 
 export function checkAuthBackoff(ip: string, accountKey: string): { allowed: boolean; retryAfterSec: number } {

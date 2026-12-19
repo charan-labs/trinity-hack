@@ -45,15 +45,34 @@ const DB_MAX_RETRIES = 2;
 
 let activeDbOps = 0;
 const dbWaitQueue: Array<() => void> = [];
+const DB_MAX_QUEUE = Math.max(
+  100,
+  Number.parseInt(process.env.DB_MAX_QUEUE || '2000', 10) || 2000,
+);
 let dbTotalOps = 0;
 let dbRetries = 0;
 let dbErrors = 0;
 let dbEwmaLatencyMs = 0;
 
+// Circuit breaker state for Turso primary
+let dbConsecutiveFailures = 0;
+let dbCircuitOpenUntil = 0;
+const DB_CIRCUIT_THRESHOLD = 12;
+const DB_CIRCUIT_RESET_MS = 5000;
+
+// Background batch queue for non-critical writes (audit logs, UTM events)
+const bgWriteQueue: TursoStatement[] = [];
+let bgFlushTimer: NodeJS.Timeout | null = null;
+const BG_BATCH_SIZE = 50;
+const BG_FLUSH_MS = 250;
+
 function acquireDbSlot(): Promise<void> {
   if (activeDbOps < DB_MAX_CONCURRENT) {
     activeDbOps += 1;
     return Promise.resolve();
+  }
+  if (dbWaitQueue.length >= DB_MAX_QUEUE) {
+    return Promise.reject(new Error('Database queue saturated; please retry shortly.'));
   }
   return new Promise((resolve) => {
     dbWaitQueue.push(() => {
@@ -77,6 +96,8 @@ export function getDbStats(): {
   retries: number;
   errors: number;
   avgLatencyMs: number;
+  circuitOpen: boolean;
+  bgQueuedWrites: number;
 } {
   return {
     activeOps: activeDbOps,
@@ -86,11 +107,14 @@ export function getDbStats(): {
     retries: dbRetries,
     errors: dbErrors,
     avgLatencyMs: Math.round(dbEwmaLatencyMs),
+    circuitOpen: Date.now() < dbCircuitOpenUntil,
+    bgQueuedWrites: bgWriteQueue.length,
   };
 }
 
-function getPipelineEndpoint(): string {
-  const url = process.env.TURSO_URL || '';
+function getPipelineEndpoint(preferReadReplica = false): string {
+  const url =
+    (preferReadReplica && process.env.TURSO_READ_URL) || process.env.TURSO_URL || '';
   if (!url) {
     throw new Error('TURSO_URL must be configured in environment variables.');
   }
@@ -109,8 +133,27 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
-export async function dbExecute(statements: Array<string | TursoStatement>): Promise<TursoResultItem[]> {
-  const endpoint = getPipelineEndpoint();
+export async function dbExecuteRead(
+  statements: Array<string | TursoStatement>,
+): Promise<TursoResultItem[]> {
+  return dbExecuteInternal(statements, true);
+}
+
+export async function dbExecute(
+  statements: Array<string | TursoStatement>,
+): Promise<TursoResultItem[]> {
+  return dbExecuteInternal(statements, false);
+}
+
+async function dbExecuteInternal(
+  statements: Array<string | TursoStatement>,
+  preferReadReplica: boolean,
+): Promise<TursoResultItem[]> {
+  if (Date.now() < dbCircuitOpenUntil) {
+    throw new Error('Database circuit breaker open; failing fast.');
+  }
+
+  const endpoint = getPipelineEndpoint(preferReadReplica);
   const token = getTursoToken();
   const payload = JSON.stringify({
     requests: [
@@ -157,6 +200,7 @@ export async function dbExecute(statements: Array<string | TursoStatement>): Pro
           throw new Error(errResult.error.message);
         }
 
+        dbConsecutiveFailures = 0;
         const elapsed = performance.now() - started;
         dbEwmaLatencyMs =
           dbEwmaLatencyMs === 0 ? elapsed : dbEwmaLatencyMs * 0.8 + elapsed * 0.2;
@@ -175,6 +219,10 @@ export async function dbExecute(statements: Array<string | TursoStatement>): Pro
           continue;
         }
         dbErrors += 1;
+        dbConsecutiveFailures += 1;
+        if (dbConsecutiveFailures >= DB_CIRCUIT_THRESHOLD) {
+          dbCircuitOpenUntil = Date.now() + DB_CIRCUIT_RESET_MS;
+        }
         throw err;
       }
     }
@@ -182,6 +230,32 @@ export async function dbExecute(statements: Array<string | TursoStatement>): Pro
     throw lastErr instanceof Error ? lastErr : new Error('Database execution failed');
   } finally {
     releaseDbSlot();
+  }
+}
+
+export function enqueueBackgroundDbStatement(stmt: TursoStatement): void {
+  if (bgWriteQueue.length >= 5000) {
+    bgWriteQueue.shift(); // Drop oldest non-critical telemetry if saturated
+  }
+  bgWriteQueue.push(stmt);
+  if (bgWriteQueue.length >= BG_BATCH_SIZE) {
+    void flushBackgroundDbQueue();
+  } else if (!bgFlushTimer) {
+    bgFlushTimer = setTimeout(() => {
+      bgFlushTimer = null;
+      void flushBackgroundDbQueue();
+    }, BG_FLUSH_MS);
+    bgFlushTimer.unref();
+  }
+}
+
+export async function flushBackgroundDbQueue(): Promise<void> {
+  if (bgWriteQueue.length === 0) return;
+  const batch = bgWriteQueue.splice(0, BG_BATCH_SIZE);
+  try {
+    await dbExecute(batch);
+  } catch {
+    // Non-critical background writes should never crash the server
   }
 }
 

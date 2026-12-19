@@ -4,18 +4,30 @@ services:
     name: trinity-hack-backend
     runtime: node
     rootDir: backend
+    plan: standard
     buildCommand: npm install && npm run build
-    startCommand: node dist/index.js
+    startCommand: node dist/cluster.js
     healthCheckPath: /api/health
     autoDeploy: true
+    scaling:
+      minInstances: 1
+      maxInstances: 10
+      targetMemoryPercent: 75
+      targetCPUPercent: 70
     envVars:
       - key: NODE_ENV
         value: production
       - key: RENDER_INSTANCE_ID
         value: trinity-hack-backend
+      - key: CLUSTER_WORKERS
+        value: "2"
       - key: TURSO_URL
         sync: false
+      - key: TURSO_READ_URL
+        sync: false
       - key: TURSO_TOKEN
+        sync: false
+      - key: REDIS_URL
         sync: false
       - key: SESSION_SECRET
         sync: false
@@ -27,18 +39,30 @@ services:
     name: trinity-hack
     runtime: node
     rootDir: backend
+    plan: standard
     buildCommand: npm install && npm run build
-    startCommand: node dist/index.js
+    startCommand: node dist/cluster.js
     healthCheckPath: /api/health
     autoDeploy: true
+    scaling:
+      minInstances: 1
+      maxInstances: 10
+      targetMemoryPercent: 75
+      targetCPUPercent: 70
     envVars:
       - key: NODE_ENV
         value: production
       - key: RENDER_INSTANCE_ID
         value: trinity-hack
+      - key: CLUSTER_WORKERS
+        value: "2"
       - key: TURSO_URL
         sync: false
+      - key: TURSO_READ_URL
+        sync: false
       - key: TURSO_TOKEN
+        sync: false
+      - key: REDIS_URL
         sync: false
       - key: SESSION_SECRET
         sync: false

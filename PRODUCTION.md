@@ -31,10 +31,11 @@ Configured via [`render.yaml`](./render.yaml) (or manually in the Render Dashboa
 | **Root Directory** | `backend` |
 | **Branch** | `main` |
 | **Build Command** | `npm install && npm run build` |
-| **Start Command** | `node dist/index.js` |
+| **Start Command** | `node dist/cluster.js` |
 | **Health Check Path** | `/api/health` |
+| **Autoscaling (`render.yaml`)** | `minInstances: 1`, `maxInstances: 10` (`70%` CPU / `75%` Memory targets) |
 
-> **Important:** Do **not** use `npm start` / `yarn start` on Render. The local `backend/package.json` `start` script passes `--env-file=.env`, which fails in production because `.env` is excluded from Git. Always use `node dist/index.js` on Render.
+> **Important:** Do **not** use `npm start` / `yarn start` on Render. The local `backend/package.json` `start` script passes `--env-file=.env`, which fails in production because `.env` is excluded from Git. Always use `node dist/cluster.js` (or `node dist/index.js` for single-worker) on Render.
 
 ### 1.2 Backend Environment Variables (Render Dashboard)
 
@@ -44,9 +45,14 @@ Set these in **Render -> Service -> Environment**:
 |---|---|---|
 | `NODE_ENV` | Yes | Set to `production` |
 | `RENDER_INSTANCE_ID` | Recommended | Instance label (`trinity-hack-backend` or `trinity-hack`, exposed via `X-Instance-Id` & `/api/health`) |
-| `TURSO_URL` | Yes | Your Turso LibSQL HTTPS/libsql URL (must be identical on both instances) |
+| `CLUSTER_WORKERS` | Recommended | Worker processes per Render instance (default `2` in `render.yaml`) |
+| `TURSO_URL` | Yes | Your Turso LibSQL primary HTTPS/libsql URL (must be identical on both instances) |
+| `TURSO_READ_URL` | Optional | Turso read-replica URL for `dbExecuteRead` public read queries |
 | `TURSO_TOKEN` | Yes | Your Turso database auth token (must be identical on both instances) |
+| `REDIS_URL` | Recommended | Managed Redis (`redis://` or `rediss://`) for distributed L2 cache & rate limiting; gracefully falls back to L1 memory if unset |
 | `SESSION_SECRET` | Yes | Long random cryptographic secret (32+ chars) for HMAC-SHA256 session tokens (must be identical on both instances) |
+| `MAX_ACTIVE_REQUESTS` | Optional | Load-shedding threshold per worker before returning `503 Retry-After: 2` (default `25000`) |
+| `DB_MAX_CONCURRENT` | Optional | Max concurrent Turso HTTP operations per worker (default `64`) |
 | `DEV_NAME` | Fresh DB only | Initial protected `DEVELOPER` display name (optional once seeded in Turso) |
 | `DEV_EMAIL` | Fresh DB only | Initial protected `DEVELOPER` email (optional once seeded in Turso) |
 | `DEV_INITIAL_PASSWORD` | Fresh DB only | Initial protected `DEVELOPER` password (optional once seeded in Turso) |
@@ -71,9 +77,19 @@ All rate limits in [`backend/src/security.ts`](./backend/src/security.ts) are co
 
 1. Commit and push changes to the `main` branch on GitHub (`saicharan-bhuthkuri/trinity-hack`).
 2. Render automatically builds (`npm install && npm run build`) and restarts `node dist/index.js` on both `trinity-hack-backend` and `trinity-hack` (using graceful `SIGTERM` connection draining and `65s` keep-alive timeouts).
-3. Verify health on both instances:
+3. Verify health and telemetry on both instances:
    - `https://trinity-hack-backend.onrender.com/api/health` (`{"ok":true,"status":"UP","instance":"trinity-hack-backend"}`)
    - `https://trinity-hack.onrender.com/api/health` (`{"ok":true,"status":"UP","instance":"trinity-hack"}`)
+   - Append `?details=1` to inspect `latencyMs` (`p50`/`p95`/`p99`), `eventLoopLagMs`, `memoryMb`, `cache`, `redis`, and `db` circuit-breaker/pool metrics.
+
+### 1.4 Progressive Load Testing (`1k` → `100k` Virtual Users)
+
+Run the built-in progressive load test against two local clustered backend instances (`4` total workers + local Turso simulator):
+
+```powershell
+npm --prefix backend run build
+node load-tests/progressive-load-test.mjs
+```
 
 > **Note:** On Render's free tier, services spin down after inactivity; the first request after idle may take ~30–50 seconds to wake up.
 

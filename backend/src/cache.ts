@@ -1,5 +1,10 @@
+import zlib from 'node:zlib';
+import { redisDel, redisGet, redisSetEx } from './redis.js';
+
 interface CacheEntry<T> {
   value: T;
+  json?: string;
+  gzip?: Buffer;
   expiresAt: number;
   staleUntil: number;
 }
@@ -12,9 +17,8 @@ export interface CacheStats {
 }
 
 /**
- * Bounded in-memory TTL + Stale-While-Revalidate + Singleflight cache.
- * Prevents cache stampedes when thousands of concurrent users request
- * the same public endpoint simultaneously.
+ * Two-tier L1 (in-memory LRU + pre-compressed gzip) + L2 (Redis) cache
+ * with Stale-While-Revalidate and Singleflight request coalescing.
  */
 export class SingleflightCache {
   private readonly store = new Map<string, CacheEntry<unknown>>();
@@ -24,7 +28,7 @@ export class SingleflightCache {
   private misses = 0;
   private coalesced = 0;
 
-  constructor(maxEntries = 500) {
+  constructor(maxEntries = 1000) {
     this.maxEntries = maxEntries;
   }
 
@@ -32,20 +36,18 @@ export class SingleflightCache {
     key: string,
     ttlMs: number,
     loader: () => Promise<T>,
-    staleMs = ttlMs * 2,
+    staleMs = ttlMs * 3,
   ): Promise<T> {
     const now = Date.now();
     const existing = this.store.get(key) as CacheEntry<T> | undefined;
 
     if (existing && now < existing.expiresAt) {
       this.hits += 1;
-      // Refresh LRU insertion order
       this.store.delete(key);
       this.store.set(key, existing);
       return existing.value;
     }
 
-    // Serve stale immediately while refreshing in background (SWR)
     if (existing && now < existing.staleUntil) {
       this.hits += 1;
       if (!this.inflight.has(key)) {
@@ -64,15 +66,77 @@ export class SingleflightCache {
     return this.refreshKey(key, ttlMs, staleMs, loader);
   }
 
+  /**
+   * Returns pre-serialized JSON and pre-compressed gzip Buffer for ultra-fast
+   * zero-CPU response serving under extreme concurrency.
+   */
+  async getOrLoadSerialized<T>(
+    key: string,
+    ttlMs: number,
+    loader: () => Promise<T>,
+    staleMs = ttlMs * 3,
+  ): Promise<{ value: T; json: string; gzip: Buffer | null }> {
+    const now = Date.now();
+    const existing = this.store.get(key) as CacheEntry<T> | undefined;
+    if (existing && existing.json !== undefined && now < existing.expiresAt) {
+      this.hits += 1;
+      this.store.delete(key);
+      this.store.set(key, existing);
+      return { value: existing.value, json: existing.json, gzip: existing.gzip ?? null };
+    }
+
+    if (existing && existing.json !== undefined && now < existing.staleUntil) {
+      this.hits += 1;
+      if (!this.inflight.has(key)) {
+        void this.refreshKey(key, ttlMs, staleMs, loader, true).catch(() => {});
+      }
+      return { value: existing.value, json: existing.json, gzip: existing.gzip ?? null };
+    }
+
+    const value = await this.getOrLoad(key, ttlMs, loader, staleMs);
+    const entry = this.store.get(key) as CacheEntry<T> | undefined;
+    if (entry && entry.json !== undefined) {
+      return { value, json: entry.json, gzip: entry.gzip ?? null };
+    }
+    const json = JSON.stringify(value);
+    const gzip = json.length >= 1024 ? zlib.gzipSync(json) : null;
+    if (entry) {
+      entry.json = json;
+      if (gzip) entry.gzip = gzip;
+    }
+    return { value, json, gzip };
+  }
+
   private async refreshKey<T>(
     key: string,
     ttlMs: number,
     staleMs: number,
     loader: () => Promise<T>,
+    precompress = false,
   ): Promise<T> {
     const promise = (async () => {
       try {
-        const value = await loader();
+        // Check L2 Redis before hitting Turso DB
+        const redisRaw = await redisGet(`th:${key}`);
+        let value: T;
+        let json: string | undefined;
+        if (redisRaw !== null) {
+          value = JSON.parse(redisRaw) as T;
+          json = redisRaw;
+        } else {
+          value = await loader();
+          if (precompress) {
+            json = JSON.stringify(value);
+            void redisSetEx(`th:${key}`, Math.ceil((ttlMs + staleMs) / 1000), json);
+          } else {
+            void redisSetEx(
+              `th:${key}`,
+              Math.ceil((ttlMs + staleMs) / 1000),
+              JSON.stringify(value),
+            );
+          }
+        }
+
         const now = Date.now();
         if (this.store.size >= this.maxEntries && !this.store.has(key)) {
           const oldestKey = this.store.keys().next().value;
@@ -80,11 +144,19 @@ export class SingleflightCache {
             this.store.delete(oldestKey);
           }
         }
-        this.store.set(key, {
+
+        const entry: CacheEntry<T> = {
           value,
           expiresAt: now + ttlMs,
           staleUntil: now + ttlMs + staleMs,
-        });
+        };
+        if (precompress && json !== undefined) {
+          entry.json = json;
+          if (json.length >= 1024) {
+            entry.gzip = zlib.gzipSync(json);
+          }
+        }
+        this.store.set(key, entry);
         return value;
       } finally {
         this.inflight.delete(key);
@@ -97,13 +169,19 @@ export class SingleflightCache {
 
   invalidate(key: string): void {
     this.store.delete(key);
+    void redisDel(`th:${key}`);
   }
 
   invalidatePrefix(prefix: string): void {
+    const deleted: string[] = [];
     for (const key of this.store.keys()) {
       if (key.startsWith(prefix)) {
         this.store.delete(key);
+        deleted.push(`th:${key}`);
       }
+    }
+    if (deleted.length > 0) {
+      void redisDel(...deleted);
     }
   }
 
@@ -121,4 +199,4 @@ export class SingleflightCache {
   }
 }
 
-export const apiCache = new SingleflightCache(600);
+export const apiCache = new SingleflightCache(1000);

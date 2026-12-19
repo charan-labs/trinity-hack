@@ -6,13 +6,17 @@ import {
   allocateProblemStatementIdBatch,
   allocateNextTeamId,
   dbExecute,
+  dbExecuteRead,
+  enqueueBackgroundDbStatement,
   ensureSchema,
+  flushBackgroundDbQueue,
   getDbStats,
   mapRows,
   peekNextProblemStatementId,
   recordAuditLog,
 } from './db.js';
 import { apiCache } from './cache.js';
+import { getRedisStatus } from './redis.js';
 import {
   decryptUtmTrackingToken,
   encryptDashboardToken,
@@ -29,7 +33,7 @@ import {
   RATE_LIMIT_CONFIG,
   HttpError,
   checkAuthBackoff,
-  checkRateLimit,
+  checkDistributedRateLimit,
   clearAuthFailures,
   getClientIp,
   optionalMobile,
@@ -311,6 +315,41 @@ function sendJson(
   res.end(json);
 }
 
+function sendCachedPayload(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  cached: { json: string; gzip: Buffer | null },
+  isPublicGet = true,
+): void {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  const useGzip = Boolean(cached.gzip && /\bgzip\b/i.test(acceptEncoding));
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Instance-Id': INSTANCE_ID,
+    'Cache-Control': isPublicGet ? 'public, max-age=15, stale-while-revalidate=60' : 'no-store',
+  };
+
+  if (useGzip && cached.gzip) {
+    headers['Content-Encoding'] = 'gzip';
+    headers['Vary'] = 'Accept-Encoding';
+    headers['Content-Length'] = String(cached.gzip.length);
+    res.writeHead(status, headers);
+    res.end(cached.gzip);
+    return;
+  }
+
+  headers['Content-Length'] = String(Buffer.byteLength(cached.json, 'utf8'));
+  res.writeHead(status, headers);
+  res.end(cached.json);
+}
+
 const MAX_REQUEST_BYTES = 25 * 1024 * 1024; // 25 MB (accommodates 15 MB base64 uploads)
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -477,6 +516,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
               heapTotal: Math.round(mem.heapTotal / 1048576),
             },
             cache: apiCache.getStats(),
+            redis: getRedisStatus(),
             db: getDbStats(),
           }
         : { ok: true, status: 'UP', instance: INSTANCE_ID };
@@ -492,17 +532,41 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       return;
     }
 
-    // Tiered configurable rate limiting
+    // Graceful load shedding if worker is saturated
+    const maxActive = Number.parseInt(process.env.MAX_ACTIVE_REQUESTS || '25000', 10) || 25000;
+    if (activeRequests > maxActive || eventLoopLagMs > 500) {
+      sendJson(
+        res,
+        503,
+        { error: 'Server is experiencing extreme traffic. Please retry shortly.' },
+        { 'Retry-After': '2' },
+      );
+      return;
+    }
+
+    // Tiered configurable rate limiting (Redis-distributed when REDIS_URL is set, else local)
     const isAuthRoute =
       pathname === '/api/auth/login' ||
       pathname === '/api/auth/team-login' ||
       pathname === '/api/public/register';
     const isPublicRoute = pathname.startsWith('/api/public/');
     const rateResult = isAuthRoute
-      ? checkRateLimit(`auth:${clientIp}`, RATE_LIMIT_CONFIG.authIpMax, RATE_LIMIT_CONFIG.authWindowMs)
+      ? await checkDistributedRateLimit(
+          `auth:${clientIp}`,
+          RATE_LIMIT_CONFIG.authIpMax,
+          RATE_LIMIT_CONFIG.authWindowMs,
+        )
       : isPublicRoute
-      ? checkRateLimit(`pub:${clientIp}`, RATE_LIMIT_CONFIG.publicMax, RATE_LIMIT_CONFIG.publicWindowMs)
-      : checkRateLimit(`authed:${clientIp}`, RATE_LIMIT_CONFIG.authedMax, RATE_LIMIT_CONFIG.authedWindowMs);
+      ? await checkDistributedRateLimit(
+          `pub:${clientIp}`,
+          RATE_LIMIT_CONFIG.publicMax,
+          RATE_LIMIT_CONFIG.publicWindowMs,
+        )
+      : await checkDistributedRateLimit(
+          `authed:${clientIp}`,
+          RATE_LIMIT_CONFIG.authedMax,
+          RATE_LIMIT_CONFIG.authedWindowMs,
+        );
 
     if (!rateResult.allowed) {
       sendJson(
@@ -1602,9 +1666,9 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       const cacheKey = `ps:${search}:${domain}:${category}:${sortCol}:${sortOrderParam}`;
-      const payload = await apiCache.getOrLoad(cacheKey, 15000, async () => {
+      const cached = await apiCache.getOrLoadSerialized(cacheKey, 15000, async () => {
         const whereSql = `WHERE ${conditions.join(' AND ')}`;
-        const results = await dbExecute([
+        const results = await dbExecuteRead([
           {
             sql: `SELECT id, ps_id, title, description, domain, organization, category, eligibility,
                          attachment_url, attachment_name, release_year, status,
@@ -1628,7 +1692,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return { items, total: items.length, domains, categories };
       });
 
-      sendJson(res, 200, payload);
+      sendCachedPayload(req, res, 200, cached, true);
       return;
     }
 
@@ -2733,8 +2797,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     // Public: Get official Idea PPT (.pptx) metadata
     if (req.method === 'GET' && pathname === '/api/public/idea-ppt') {
-      const payload = await apiCache.getOrLoad('template:IDEA_PPT', 30000, async () => {
-        const resDb = await dbExecute([
+      const cached = await apiCache.getOrLoadSerialized('template:IDEA_PPT', 30000, async () => {
+        const resDb = await dbExecuteRead([
           `SELECT filename, file_size, uploaded_by_email, updated_at
            FROM official_templates WHERE key = 'IDEA_PPT'`,
         ]);
@@ -2750,7 +2814,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           updatedAt: String(row.updated_at),
         };
       });
-      sendJson(res, 200, payload);
+      sendCachedPayload(req, res, 200, cached, true);
       return;
     }
 
@@ -2865,8 +2929,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     // Public: Get official Guidelines PDF metadata
     if (req.method === 'GET' && pathname === '/api/public/guidelines') {
-      const payload = await apiCache.getOrLoad('template:GUIDELINES', 30000, async () => {
-        const resDb = await dbExecute([
+      const cached = await apiCache.getOrLoadSerialized('template:GUIDELINES', 30000, async () => {
+        const resDb = await dbExecuteRead([
           `SELECT filename, file_size, uploaded_by_email, updated_at
            FROM official_templates WHERE key = 'GUIDELINES'`,
         ]);
@@ -2882,7 +2946,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           updatedAt: String(row.updated_at),
         };
       });
-      sendJson(res, 200, payload);
+      sendCachedPayload(req, res, 200, cached, true);
       return;
     }
 
@@ -3384,8 +3448,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     // Public: List Course Types and Department Codes for Registration
     if (req.method === 'GET' && pathname === '/api/registration-options') {
-      const payload = await apiCache.getOrLoad('reg-options:all', 30000, async () => {
-        const optRes = await dbExecute([
+      const cached = await apiCache.getOrLoadSerialized('reg-options:all', 30000, async () => {
+        const optRes = await dbExecuteRead([
           `SELECT id, kind, value FROM academic_options ORDER BY id ASC`,
         ]);
         const rows = mapRows(optRes[0]);
@@ -3402,7 +3466,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return { courses, departments, teamRoles };
       });
 
-      sendJson(res, 200, payload);
+      sendCachedPayload(req, res, 200, cached, true);
       return;
     }
 
@@ -3600,8 +3664,8 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
       }
-      const payload = await apiCache.getOrLoad(`site-content:${key}`, 20000, async () => {
-        const resDb = await dbExecute([
+      const cached = await apiCache.getOrLoadSerialized(`site-content:${key}`, 20000, async () => {
+        const resDb = await dbExecuteRead([
           {
             sql: `SELECT content_json, updated_at FROM site_content WHERE key = ?`,
             args: [{ type: 'text', value: key }],
@@ -3617,7 +3681,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           updatedAt: String(row.updated_at),
         };
       });
-      sendJson(res, 200, payload);
+      sendCachedPayload(req, res, 200, cached, true);
       return;
     }
 
@@ -3746,27 +3810,25 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         .slice(0, 16);
       const now = new Date().toISOString();
 
-      await dbExecute([
-        {
-          sql: `INSERT INTO utm_tracking_events (
-                  nonce, target_page, utm_source, utm_medium, utm_campaign,
-                  utm_term, utm_content, referrer, user_agent, ip_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          args: [
-            { type: 'text', value: payload.nonce },
-            { type: 'text', value: payload.targetPage },
-            { type: 'text', value: payload.utmSource },
-            { type: 'text', value: payload.utmMedium },
-            { type: 'text', value: payload.utmCampaign },
-            { type: 'text', value: payload.utmTerm || '' },
-            { type: 'text', value: payload.utmContent || '' },
-            { type: 'text', value: referrer },
-            { type: 'text', value: userAgent },
-            { type: 'text', value: ipHash },
-            { type: 'text', value: now },
-          ],
-        },
-      ]);
+      enqueueBackgroundDbStatement({
+        sql: `INSERT INTO utm_tracking_events (
+                nonce, target_page, utm_source, utm_medium, utm_campaign,
+                utm_term, utm_content, referrer, user_agent, ip_hash, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [
+          { type: 'text', value: payload.nonce },
+          { type: 'text', value: payload.targetPage },
+          { type: 'text', value: payload.utmSource },
+          { type: 'text', value: payload.utmMedium },
+          { type: 'text', value: payload.utmCampaign },
+          { type: 'text', value: payload.utmTerm || '' },
+          { type: 'text', value: payload.utmContent || '' },
+          { type: 'text', value: referrer },
+          { type: 'text', value: userAgent },
+          { type: 'text', value: ipHash },
+          { type: 'text', value: now },
+        ],
+      });
 
       sendJson(res, 200, {
         valid: true,
@@ -3981,9 +4043,11 @@ server.headersTimeout = 66000;
 server.requestTimeout = 30000;
 
 function shutdownGracefully(signal: string): void {
-  console.log(`Received ${signal}; closing HTTP server gracefully...`);
-  server.close(() => {
-    process.exit(0);
+  console.log(`Received ${signal}; flushing queues and closing HTTP server gracefully...`);
+  void flushBackgroundDbQueue().finally(() => {
+    server.close(() => {
+      process.exit(0);
+    });
   });
   setTimeout(() => process.exit(0), 10000).unref();
 }
