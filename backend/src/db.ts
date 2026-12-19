@@ -33,6 +33,62 @@ interface TursoPipelineResponse {
 
 export type DbRow = Record<string, string | number | null>;
 
+const DB_MAX_CONCURRENT = Math.max(
+  8,
+  Number.parseInt(process.env.DB_MAX_CONCURRENT || '64', 10) || 64,
+);
+const DB_TIMEOUT_MS = Math.max(
+  3000,
+  Number.parseInt(process.env.DB_TIMEOUT_MS || '12000', 10) || 12000,
+);
+const DB_MAX_RETRIES = 2;
+
+let activeDbOps = 0;
+const dbWaitQueue: Array<() => void> = [];
+let dbTotalOps = 0;
+let dbRetries = 0;
+let dbErrors = 0;
+let dbEwmaLatencyMs = 0;
+
+function acquireDbSlot(): Promise<void> {
+  if (activeDbOps < DB_MAX_CONCURRENT) {
+    activeDbOps += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    dbWaitQueue.push(() => {
+      activeDbOps += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseDbSlot(): void {
+  activeDbOps = Math.max(0, activeDbOps - 1);
+  const next = dbWaitQueue.shift();
+  if (next) next();
+}
+
+export function getDbStats(): {
+  activeOps: number;
+  queuedOps: number;
+  maxConcurrent: number;
+  totalOps: number;
+  retries: number;
+  errors: number;
+  avgLatencyMs: number;
+} {
+  return {
+    activeOps: activeDbOps,
+    queuedOps: dbWaitQueue.length,
+    maxConcurrent: DB_MAX_CONCURRENT,
+    totalOps: dbTotalOps,
+    retries: dbRetries,
+    errors: dbErrors,
+    avgLatencyMs: Math.round(dbEwmaLatencyMs),
+  };
+}
+
 function getPipelineEndpoint(): string {
   const url = process.env.TURSO_URL || '';
   if (!url) {
@@ -49,38 +105,84 @@ function getTursoToken(): string {
   return token;
 }
 
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
 export async function dbExecute(statements: Array<string | TursoStatement>): Promise<TursoResultItem[]> {
   const endpoint = getPipelineEndpoint();
   const token = getTursoToken();
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      requests: [
-        ...statements.map((stmt) => ({
-          type: 'execute',
-          stmt: typeof stmt === 'string' ? { sql: stmt } : stmt,
-        })),
-        { type: 'close' },
-      ],
-    }),
+  const payload = JSON.stringify({
+    requests: [
+      ...statements.map((stmt) => ({
+        type: 'execute',
+        stmt: typeof stmt === 'string' ? { sql: stmt } : stmt,
+      })),
+      { type: 'close' },
+    ],
   });
 
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Turso HTTP ${res.status}: ${text}`);
-  }
+  await acquireDbSlot();
+  const started = performance.now();
+  dbTotalOps += 1;
 
-  const data = (await res.json()) as TursoPipelineResponse;
-  const errResult = data.results?.find((r) => r.type === 'error');
-  if (errResult?.error?.message) {
-    throw new Error(errResult.error.message);
+  try {
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt <= DB_MAX_RETRIES; attempt++) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: payload,
+          signal: AbortSignal.timeout(DB_TIMEOUT_MS),
+        });
+
+        if (!res.ok) {
+          const text = await res.text();
+          if (attempt < DB_MAX_RETRIES && isRetryableStatus(res.status)) {
+            dbRetries += 1;
+            const delay = 60 * 2 ** attempt + Math.floor(Math.random() * 60);
+            await new Promise((r) => setTimeout(r, delay));
+            continue;
+          }
+          throw new Error(`Turso HTTP ${res.status}: ${text}`);
+        }
+
+        const data = (await res.json()) as TursoPipelineResponse;
+        const errResult = data.results?.find((r) => r.type === 'error');
+        if (errResult?.error?.message) {
+          throw new Error(errResult.error.message);
+        }
+
+        const elapsed = performance.now() - started;
+        dbEwmaLatencyMs =
+          dbEwmaLatencyMs === 0 ? elapsed : dbEwmaLatencyMs * 0.8 + elapsed * 0.2;
+        return data.results ?? [];
+      } catch (err) {
+        lastErr = err;
+        const isFetchTransient =
+          err instanceof TypeError ||
+          (err instanceof DOMException && err.name === 'TimeoutError') ||
+          (err instanceof Error && /timeout|network|reset|econn|socket/i.test(err.message));
+
+        if (attempt < DB_MAX_RETRIES && isFetchTransient) {
+          dbRetries += 1;
+          const delay = 60 * 2 ** attempt + Math.floor(Math.random() * 60);
+          await new Promise((r) => setTimeout(r, delay));
+          continue;
+        }
+        dbErrors += 1;
+        throw err;
+      }
+    }
+    dbErrors += 1;
+    throw lastErr instanceof Error ? lastErr : new Error('Database execution failed');
+  } finally {
+    releaseDbSlot();
   }
-  return data.results ?? [];
 }
 
 export async function ensureSchema(): Promise<void> {
@@ -233,6 +335,16 @@ export async function ensureSchema(): Promise<void> {
       ip_hash TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     )`,
+    `CREATE INDEX IF NOT EXISTS idx_registered_teams_gmail ON registered_teams(gmail)`,
+    `CREATE INDEX IF NOT EXISTS idx_registered_teams_attendance ON registered_teams(team_attendance)`,
+    `CREATE INDEX IF NOT EXISTS idx_registered_teams_shortlisted ON registered_teams(is_shortlisted, created_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_team_members_team_id ON team_members(team_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_problem_statements_status ON problem_statements(status, domain, category)`,
+    `CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_inquiries_status_created ON inquiries(status, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_utm_events_created_at ON utm_tracking_events(created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_utm_events_nonce ON utm_tracking_events(nonce)`,
+    `CREATE INDEX IF NOT EXISTS idx_users_role_status ON users(role, status)`,
     `CREATE TRIGGER IF NOT EXISTS prevent_ps_id_update
      BEFORE UPDATE OF ps_id ON problem_statements
      FOR EACH ROW

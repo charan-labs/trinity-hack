@@ -28,7 +28,7 @@ export async function seedProtectedDeveloper(): Promise<void> {
         'DEV_NAME, DEV_EMAIL, and DEV_INITIAL_PASSWORD must be set in .env when no protected DEVELOPER account exists yet.'
       );
     }
-    const passwordHash = hashPassword(devPassword);
+    const passwordHash = await hashPassword(devPassword);
     await dbExecute([
       {
         sql: `INSERT INTO users (name, email, password_hash, role, is_protected, status, created_at)

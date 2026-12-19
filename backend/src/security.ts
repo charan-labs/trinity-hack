@@ -19,9 +19,9 @@ export const RATE_LIMIT_CONFIG = {
   authBackoffBaseMs: envInt('AUTH_BACKOFF_BASE_MS', 2000),
   authBackoffMaxMs: envInt('AUTH_BACKOFF_MAX_MS', 5 * 60 * 1000),
   publicWindowMs: envInt('RATE_LIMIT_PUBLIC_WINDOW_MS', 60 * 1000),
-  publicMax: envInt('RATE_LIMIT_PUBLIC_MAX', 120),
+  publicMax: envInt('RATE_LIMIT_PUBLIC_MAX', 2400),
   authedWindowMs: envInt('RATE_LIMIT_AUTHED_WINDOW_MS', 60 * 1000),
-  authedMax: envInt('RATE_LIMIT_AUTHED_MAX', 240),
+  authedMax: envInt('RATE_LIMIT_AUTHED_MAX', 3000),
 };
 
 interface RateBucket {
@@ -35,6 +35,7 @@ interface BackoffRecord {
   lastFailureAt: number;
 }
 
+const MAX_RATE_BUCKETS = 25000;
 const rateBuckets = new Map<string, RateBucket>();
 const authBackoffs = new Map<string, BackoffRecord>();
 
@@ -75,6 +76,10 @@ export function checkRateLimit(
   const existing = rateBuckets.get(bucketKey);
 
   if (!existing || now >= existing.resetAt) {
+    if (rateBuckets.size >= MAX_RATE_BUCKETS && !rateBuckets.has(bucketKey)) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey !== undefined) rateBuckets.delete(oldestKey);
+    }
     rateBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
     return {
       allowed: true,

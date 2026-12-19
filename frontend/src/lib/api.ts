@@ -268,26 +268,67 @@ async function fetchWithLoadBalancer(
     : new Error('Unable to reach backend servers. Please try again.');
 }
 
+const publicReadCache = new Map<string, { data: unknown; expiresAt: number }>();
+const publicInflightReads = new Map<string, Promise<unknown>>();
+
+function isCacheablePublicGet(path: string, method?: string): boolean {
+  const m = (method || 'GET').toUpperCase();
+  return (
+    m === 'GET' &&
+    (path.startsWith('/api/public/site-content') ||
+      path.startsWith('/api/problem-statements') ||
+      path.startsWith('/api/registration-options') ||
+      path.startsWith('/api/public/idea-ppt') ||
+      path.startsWith('/api/public/guidelines'))
+  );
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getAuthToken();
-  const headers = new Headers(options.headers || {});
-  if (!headers.has('Content-Type') && options.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  if (isCacheablePublicGet(path, options.method)) {
+    const cached = publicReadCache.get(path);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data as T;
+    }
+    const active = publicInflightReads.get(path);
+    if (active) {
+      return active as Promise<T>;
+    }
   }
 
-  const res = await fetchWithLoadBalancer(path, { ...options, headers });
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(
-      (payload as { error?: string }).error || `Request failed (${res.status})`,
-    ) as Error & { status?: number };
-    err.status = res.status;
-    throw err;
+  const execute = async (): Promise<T> => {
+    const token = getAuthToken();
+    const headers = new Headers(options.headers || {});
+    if (!headers.has('Content-Type') && options.body) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const res = await fetchWithLoadBalancer(path, { ...options, headers });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(
+        (payload as { error?: string }).error || `Request failed (${res.status})`,
+      ) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
+    if (isCacheablePublicGet(path, options.method)) {
+      publicReadCache.set(path, { data: payload, expiresAt: Date.now() + 15000 });
+    }
+    return payload as T;
+  };
+
+  if (isCacheablePublicGet(path, options.method)) {
+    const promise = execute().finally(() => {
+      publicInflightReads.delete(path);
+    });
+    publicInflightReads.set(path, promise);
+    return promise;
   }
-  return payload as T;
+
+  return execute();
 }
 
 export async function registerTeam(input: {

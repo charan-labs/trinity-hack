@@ -7,10 +7,12 @@ import {
   allocateNextTeamId,
   dbExecute,
   ensureSchema,
+  getDbStats,
   mapRows,
   peekNextProblemStatementId,
   recordAuditLog,
 } from './db.js';
+import { apiCache } from './cache.js';
 import {
   decryptUtmTrackingToken,
   encryptDashboardToken,
@@ -44,6 +46,47 @@ import {
 const PORT = Number(process.env.PORT || 4000);
 const INSTANCE_ID =
   process.env.RENDER_SERVICE_NAME || process.env.RENDER_INSTANCE_ID || 'local';
+
+// Lightweight request & event-loop telemetry (zero external dependencies)
+const SERVER_STARTED_AT = Date.now();
+let activeRequests = 0;
+let totalRequests = 0;
+let status2xx = 0;
+let status4xx = 0;
+let status5xx = 0;
+const LATENCY_RING_SIZE = 1000;
+const latencyRing: number[] = [];
+let latencyRingIdx = 0;
+let eventLoopLagMs = 0;
+
+let lastTick = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  eventLoopLagMs = Math.max(0, Math.round(now - lastTick - 1000));
+  lastTick = now;
+}, 1000).unref();
+
+function recordRequestMetric(statusCode: number, durationMs: number): void {
+  if (statusCode >= 500) status5xx += 1;
+  else if (statusCode >= 400) status4xx += 1;
+  else status2xx += 1;
+
+  if (latencyRing.length < LATENCY_RING_SIZE) {
+    latencyRing.push(durationMs);
+  } else {
+    latencyRing[latencyRingIdx] = durationMs;
+    latencyRingIdx = (latencyRingIdx + 1) % LATENCY_RING_SIZE;
+  }
+}
+
+function getLatencyPercentiles(): { p50: number; p95: number; p99: number } {
+  if (latencyRing.length === 0) return { p50: 0, p95: 0, p99: 0 };
+  const sorted = [...latencyRing].sort((a, b) => a - b);
+  const pick = (q: number) =>
+    Math.round((sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0) * 100) /
+    100;
+  return { p50: pick(0.5), p95: pick(0.95), p99: pick(0.99) };
+}
 const ALLOWED_ADMIN_ROLES = new Set(['CO-ORDINATOR', 'SPOC', 'OPERATOR']);
 function isAdminOrDev(role: string): boolean {
   return role === 'DEVELOPER' || role === 'CO-ORDINATOR' || role === 'ADMIN';
@@ -375,6 +418,32 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
     return;
   }
 
+  const reqStart = performance.now();
+  activeRequests += 1;
+  totalRequests += 1;
+  let metricsRecorded = false;
+  res.on('finish', () => {
+    activeRequests = Math.max(0, activeRequests - 1);
+    if (!metricsRecorded) {
+      metricsRecorded = true;
+      const dur = performance.now() - reqStart;
+      recordRequestMetric(res.statusCode || 200, dur);
+      if (dur > 1500) {
+        console.warn(
+          JSON.stringify({
+            level: 'warn',
+            event: 'slow_request',
+            instance: INSTANCE_ID,
+            method: req.method,
+            url: req.url,
+            status: res.statusCode,
+            durationMs: Math.round(dur),
+          }),
+        );
+      }
+    }
+  });
+
   const url = new URL(req.url || '/', `http://localhost:${PORT}`);
   const pathname = url.pathname;
   const clientIp = getClientIp(req);
@@ -385,6 +454,33 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       (req.method === 'GET' || req.method === 'HEAD') &&
       (pathname === '/api/health' || pathname === '/')
     ) {
+      const includeDetails = url.searchParams.get('details') === '1';
+      const mem = process.memoryUsage();
+      const bodyPayload = includeDetails
+        ? {
+            ok: true,
+            status: 'UP',
+            instance: INSTANCE_ID,
+            uptimeSec: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
+            requests: {
+              active: activeRequests,
+              total: totalRequests,
+              status2xx,
+              status4xx,
+              status5xx,
+            },
+            latencyMs: getLatencyPercentiles(),
+            eventLoopLagMs,
+            memoryMb: {
+              rss: Math.round(mem.rss / 1048576),
+              heapUsed: Math.round(mem.heapUsed / 1048576),
+              heapTotal: Math.round(mem.heapTotal / 1048576),
+            },
+            cache: apiCache.getStats(),
+            db: getDbStats(),
+          }
+        : { ok: true, status: 'UP', instance: INSTANCE_ID };
+
       res.writeHead(200, {
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
@@ -392,11 +488,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         'X-Instance-Id': INSTANCE_ID,
         'Cache-Control': 'no-store',
       });
-      res.end(
-        req.method === 'HEAD'
-          ? undefined
-          : JSON.stringify({ ok: true, status: 'UP', instance: INSTANCE_ID }),
-      );
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify(bodyPayload));
       return;
     }
 
@@ -779,7 +871,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
 
-      const passwordHash = hashPassword(password);
+      const passwordHash = await hashPassword(password);
       const now = new Date().toISOString();
       let teamId = '';
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -849,7 +941,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       ]);
       const team = mapRows(teamRes[0])[0];
 
-      if (!team || !team.password_hash || !verifyPassword(password, String(team.password_hash))) {
+      if (!team || !team.password_hash || !(await verifyPassword(password, String(team.password_hash)))) {
         recordAuthFailure(clientIp, gmail);
         await recordAuditLog({
           actorEmail: gmail,
@@ -935,7 +1027,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       ]);
       const user = mapRows(userRes[0])[0];
 
-      if (!user || !verifyPassword(password, String(user.password_hash))) {
+      if (!user || !(await verifyPassword(password, String(user.password_hash)))) {
         recordAuthFailure(clientIp, email);
         await recordAuditLog({
           actorEmail: email,
@@ -1079,12 +1171,12 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         },
       ]);
       const row = mapRows(dbRes[0])[0];
-      if (!row || !verifyPassword(currentPassword, String(row.password_hash))) {
+      if (!row || !(await verifyPassword(currentPassword, String(row.password_hash)))) {
         sendJson(res, 401, { error: 'Current password is incorrect.' });
         return;
       }
 
-      const newHash = hashPassword(newPassword);
+      const newHash = await hashPassword(newPassword);
       await dbExecute([
         {
           sql: 'UPDATE users SET password_hash = ? WHERE id = ?',
@@ -1180,7 +1272,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         return;
       }
 
-      const passwordHash = hashPassword(password);
+      const passwordHash = await hashPassword(password);
       const now = new Date().toISOString();
 
       await dbExecute([
@@ -1289,7 +1381,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       if (password) {
-        const passwordHash = hashPassword(password);
+        const passwordHash = await hashPassword(password);
         await dbExecute([
           {
             sql: `UPDATE users
@@ -1509,29 +1601,34 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         }
       }
 
-      const whereSql = `WHERE ${conditions.join(' AND ')}`;
-      const results = await dbExecute([
-        {
-          sql: `SELECT id, ps_id, title, description, domain, organization, category, eligibility,
-                       attachment_url, attachment_name, release_year, status,
-                       published_by_email, published_at, created_at, updated_at
-                FROM problem_statements ${whereSql}
-                ORDER BY ${sortCol} ${sortOrderParam}, id DESC`,
-          args,
-        },
-        `SELECT DISTINCT domain FROM problem_statements WHERE status = 'PUBLISHED' ORDER BY domain ASC`,
-        `SELECT DISTINCT category FROM problem_statements WHERE status = 'PUBLISHED' ORDER BY category ASC`,
-      ]);
+      const cacheKey = `ps:${search}:${domain}:${category}:${sortCol}:${sortOrderParam}`;
+      const payload = await apiCache.getOrLoad(cacheKey, 15000, async () => {
+        const whereSql = `WHERE ${conditions.join(' AND ')}`;
+        const results = await dbExecute([
+          {
+            sql: `SELECT id, ps_id, title, description, domain, organization, category, eligibility,
+                         attachment_url, attachment_name, release_year, status,
+                         published_by_email, published_at, created_at, updated_at
+                  FROM problem_statements ${whereSql}
+                  ORDER BY ${sortCol} ${sortOrderParam}, id DESC`,
+            args,
+          },
+          `SELECT DISTINCT domain FROM problem_statements WHERE status = 'PUBLISHED' ORDER BY domain ASC`,
+          `SELECT DISTINCT category FROM problem_statements WHERE status = 'PUBLISHED' ORDER BY category ASC`,
+        ]);
 
-      const items = mapRows(results[0]).map(mapProblemStatementRow);
-      const domains = mapRows(results[1])
-        .map((r) => String(r.domain))
-        .filter(Boolean);
-      const categories = mapRows(results[2])
-        .map((r) => String(r.category))
-        .filter(Boolean);
+        const items = mapRows(results[0]).map(mapProblemStatementRow);
+        const domains = mapRows(results[1])
+          .map((r) => String(r.domain))
+          .filter(Boolean);
+        const categories = mapRows(results[2])
+          .map((r) => String(r.category))
+          .filter(Boolean);
 
-      sendJson(res, 200, { items, total: items.length, domains, categories });
+        return { items, total: items.length, domains, categories };
+      });
+
+      sendJson(res, 200, payload);
       return;
     }
 
@@ -2636,22 +2733,24 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     // Public: Get official Idea PPT (.pptx) metadata
     if (req.method === 'GET' && pathname === '/api/public/idea-ppt') {
-      const resDb = await dbExecute([
-        `SELECT filename, file_size, uploaded_by_email, updated_at
-         FROM official_templates WHERE key = 'IDEA_PPT'`,
-      ]);
-      const row = mapRows(resDb[0])[0];
-      if (!row) {
-        sendJson(res, 200, { available: false });
-        return;
-      }
-      sendJson(res, 200, {
-        available: true,
-        filename: String(row.filename),
-        fileSize: Number(row.file_size ?? 0),
-        uploadedByEmail: String(row.uploaded_by_email ?? ''),
-        updatedAt: String(row.updated_at),
+      const payload = await apiCache.getOrLoad('template:IDEA_PPT', 30000, async () => {
+        const resDb = await dbExecute([
+          `SELECT filename, file_size, uploaded_by_email, updated_at
+           FROM official_templates WHERE key = 'IDEA_PPT'`,
+        ]);
+        const row = mapRows(resDb[0])[0];
+        if (!row) {
+          return { available: false };
+        }
+        return {
+          available: true,
+          filename: String(row.filename),
+          fileSize: Number(row.file_size ?? 0),
+          uploadedByEmail: String(row.uploaded_by_email ?? ''),
+          updatedAt: String(row.updated_at),
+        };
       });
+      sendJson(res, 200, payload);
       return;
     }
 
@@ -2750,6 +2849,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       await dbExecute([`DELETE FROM official_templates WHERE key = 'IDEA_PPT'`]);
+      apiCache.invalidate('template:IDEA_PPT');
       await recordAuditLog({
         actorId: actor.id,
         actorEmail: actor.email,
@@ -2765,22 +2865,24 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     // Public: Get official Guidelines PDF metadata
     if (req.method === 'GET' && pathname === '/api/public/guidelines') {
-      const resDb = await dbExecute([
-        `SELECT filename, file_size, uploaded_by_email, updated_at
-         FROM official_templates WHERE key = 'GUIDELINES'`,
-      ]);
-      const row = mapRows(resDb[0])[0];
-      if (!row) {
-        sendJson(res, 200, { available: false });
-        return;
-      }
-      sendJson(res, 200, {
-        available: true,
-        filename: String(row.filename),
-        fileSize: Number(row.file_size ?? 0),
-        uploadedByEmail: String(row.uploaded_by_email ?? ''),
-        updatedAt: String(row.updated_at),
+      const payload = await apiCache.getOrLoad('template:GUIDELINES', 30000, async () => {
+        const resDb = await dbExecute([
+          `SELECT filename, file_size, uploaded_by_email, updated_at
+           FROM official_templates WHERE key = 'GUIDELINES'`,
+        ]);
+        const row = mapRows(resDb[0])[0];
+        if (!row) {
+          return { available: false };
+        }
+        return {
+          available: true,
+          filename: String(row.filename),
+          fileSize: Number(row.file_size ?? 0),
+          uploadedByEmail: String(row.uploaded_by_email ?? ''),
+          updatedAt: String(row.updated_at),
+        };
       });
+      sendJson(res, 200, payload);
       return;
     }
 
@@ -2878,6 +2980,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
       }
 
       await dbExecute([`DELETE FROM official_templates WHERE key = 'GUIDELINES'`]);
+      apiCache.invalidate('template:GUIDELINES');
       await recordAuditLog({
         actorId: actor.id,
         actorEmail: actor.email,
@@ -3281,21 +3384,25 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 
     // Public: List Course Types and Department Codes for Registration
     if (req.method === 'GET' && pathname === '/api/registration-options') {
-      const optRes = await dbExecute([
-        `SELECT id, kind, value FROM academic_options ORDER BY id ASC`,
-      ]);
-      const rows = mapRows(optRes[0]);
-      const courses = rows
-        .filter((r) => r.kind === 'COURSE')
-        .map((r) => ({ id: Number(r.id), kind: 'COURSE' as const, value: String(r.value) }));
-      const departments = rows
-        .filter((r) => r.kind === 'DEPARTMENT')
-        .map((r) => ({ id: Number(r.id), kind: 'DEPARTMENT' as const, value: String(r.value) }));
-      const teamRoles = rows
-        .filter((r) => r.kind === 'TEAM_ROLE')
-        .map((r) => ({ id: Number(r.id), kind: 'TEAM_ROLE' as const, value: String(r.value) }));
+      const payload = await apiCache.getOrLoad('reg-options:all', 30000, async () => {
+        const optRes = await dbExecute([
+          `SELECT id, kind, value FROM academic_options ORDER BY id ASC`,
+        ]);
+        const rows = mapRows(optRes[0]);
+        const courses = rows
+          .filter((r) => r.kind === 'COURSE')
+          .map((r) => ({ id: Number(r.id), kind: 'COURSE' as const, value: String(r.value) }));
+        const departments = rows
+          .filter((r) => r.kind === 'DEPARTMENT')
+          .map((r) => ({ id: Number(r.id), kind: 'DEPARTMENT' as const, value: String(r.value) }));
+        const teamRoles = rows
+          .filter((r) => r.kind === 'TEAM_ROLE')
+          .map((r) => ({ id: Number(r.id), kind: 'TEAM_ROLE' as const, value: String(r.value) }));
 
-      sendJson(res, 200, { courses, departments, teamRoles });
+        return { courses, departments, teamRoles };
+      });
+
+      sendJson(res, 200, payload);
       return;
     }
 
@@ -3463,6 +3570,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
           args: [{ type: 'integer', value: String(id) }],
         },
       ]);
+      apiCache.invalidatePrefix('reg-options:');
 
       await recordAuditLog({
         actorId: actor.id,
@@ -3492,22 +3600,24 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         sendJson(res, 400, { error: 'Invalid content key.' });
         return;
       }
-      const resDb = await dbExecute([
-        {
-          sql: `SELECT content_json, updated_at FROM site_content WHERE key = ?`,
-          args: [{ type: 'text', value: key }],
-        },
-      ]);
-      const row = mapRows(resDb[0])[0];
-      if (!row) {
-        sendJson(res, 200, { found: false });
-        return;
-      }
-      sendJson(res, 200, {
-        found: true,
-        content: JSON.parse(String(row.content_json)),
-        updatedAt: String(row.updated_at),
+      const payload = await apiCache.getOrLoad(`site-content:${key}`, 20000, async () => {
+        const resDb = await dbExecute([
+          {
+            sql: `SELECT content_json, updated_at FROM site_content WHERE key = ?`,
+            args: [{ type: 'text', value: key }],
+          },
+        ]);
+        const row = mapRows(resDb[0])[0];
+        if (!row) {
+          return { found: false };
+        }
+        return {
+          found: true,
+          content: JSON.parse(String(row.content_json)),
+          updatedAt: String(row.updated_at),
+        };
       });
+      sendJson(res, 200, payload);
       return;
     }
 
@@ -3574,6 +3684,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         target: key,
         details: `Updated ${key} text content.`,
       });
+      apiCache.invalidate(`site-content:${key}`);
 
       sendJson(res, 200, { ok: true, updatedAt: now });
       return;
@@ -3867,6 +3978,7 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
 // Align keep-alive timeouts with Render's reverse proxy to avoid 502 socket races
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
+server.requestTimeout = 30000;
 
 function shutdownGracefully(signal: string): void {
   console.log(`Received ${signal}; closing HTTP server gracefully...`);
