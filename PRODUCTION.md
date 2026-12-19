@@ -10,14 +10,16 @@ This guide documents the live production architecture and step-by-step deploymen
 |---|---|---|
 | **Frontend Web App** | Firebase Hosting (`trinity-hack`) | https://trinity-hack.web.app |
 | **Firebase Console** | Firebase | https://console.firebase.google.com/project/trinity-hack/overview |
-| **Backend API** | Render (`trinity-hack-backend`) | https://trinity-hack-backend.onrender.com |
-| **API Health Check** | Render | https://trinity-hack-backend.onrender.com/api/health |
+| **Backend API (Primary)** | Render (`trinity-hack-backend`) | https://trinity-hack-backend.onrender.com |
+| **Backend API (Secondary)** | Render (`trinity-hack`) | https://trinity-hack.onrender.com |
+| **API Health Check (Primary)** | Render | https://trinity-hack-backend.onrender.com/api/health |
+| **API Health Check (Secondary)** | Render | https://trinity-hack.onrender.com/api/health |
 
 ---
 
 ## 1. Backend Deployment (Render)
 
-The backend is a Node.js + TypeScript HTTP server located in [`backend/`](./backend) (`backend/src/index.ts`), connecting to Turso over HTTPS (`TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`).
+The backend is a stateless Node.js + TypeScript HTTP server located in [`backend/`](./backend) (`backend/src/index.ts`), connecting to Turso over HTTPS (`TURSO_URL` + `TURSO_TOKEN`). Both Render instances (`trinity-hack-backend` and `trinity-hack`) run the exact same codebase against the shared Turso database and `SESSION_SECRET`.
 
 ### 1.1 Render Service Configuration
 
@@ -41,9 +43,10 @@ Set these in **Render -> Service -> Environment**:
 | Variable | Required | Description |
 |---|---|---|
 | `NODE_ENV` | Yes | Set to `production` |
-| `TURSO_DATABASE_URL` | Yes | Your Turso LibSQL HTTPS/libsql URL |
-| `TURSO_AUTH_TOKEN` | Yes | Your Turso database auth token |
-| `SESSION_SECRET` | Yes | Long random cryptographic secret (32+ chars) for HMAC-SHA256 session tokens |
+| `RENDER_INSTANCE_ID` | Recommended | Instance label (`trinity-hack-backend` or `trinity-hack`, exposed via `X-Instance-Id` & `/api/health`) |
+| `TURSO_URL` | Yes | Your Turso LibSQL HTTPS/libsql URL (must be identical on both instances) |
+| `TURSO_TOKEN` | Yes | Your Turso database auth token (must be identical on both instances) |
+| `SESSION_SECRET` | Yes | Long random cryptographic secret (32+ chars) for HMAC-SHA256 session tokens (must be identical on both instances) |
 | `DEV_NAME` | Fresh DB only | Initial protected `DEVELOPER` display name (optional once seeded in Turso) |
 | `DEV_EMAIL` | Fresh DB only | Initial protected `DEVELOPER` email (optional once seeded in Turso) |
 | `DEV_INITIAL_PASSWORD` | Fresh DB only | Initial protected `DEVELOPER` password (optional once seeded in Turso) |
@@ -67,8 +70,10 @@ All rate limits in [`backend/src/security.ts`](./backend/src/security.ts) are co
 ### 1.3 Updating & Redeploying Backend
 
 1. Commit and push changes to the `main` branch on GitHub (`saicharan-bhuthkuri/trinity-hack`).
-2. Render automatically triggers a build (`npm install && npm run build`) and restarts `node dist/index.js`.
-3. Verify health at `https://trinity-hack-backend.onrender.com/api/health` (`{"ok":true}`).
+2. Render automatically builds (`npm install && npm run build`) and restarts `node dist/index.js` on both `trinity-hack-backend` and `trinity-hack` (using graceful `SIGTERM` connection draining and `65s` keep-alive timeouts).
+3. Verify health on both instances:
+   - `https://trinity-hack-backend.onrender.com/api/health` (`{"ok":true,"status":"UP","instance":"trinity-hack-backend"}`)
+   - `https://trinity-hack.onrender.com/api/health` (`{"ok":true,"status":"UP","instance":"trinity-hack"}`)
 
 > **Note:** On Render's free tier, services spin down after inactivity; the first request after idle may take ~30–50 seconds to wake up.
 
@@ -82,15 +87,16 @@ The frontend is a React 19 + TypeScript + Vite 6 + Tailwind CSS v4 SPA located i
 
 - [`firebase.json`](./firebase.json): Serves `frontend/dist` and rewrites all routes (`**`) to `/index.html` for SPA routing.
 - [`.firebaserc`](./.firebaserc): Sets the default Firebase project to `trinity-hack`.
-- [`frontend/.env.production`](./frontend/.env.production) *(gitignored)*: Sets `VITE_API_BASE_URL=https://trinity-hack-backend.onrender.com` so production builds call the live Render backend instead of relative `/api` paths.
+- [`frontend/.env.production`](./frontend/.env.production) *(gitignored)*: Sets `VITE_API_BASE_URL=https://trinity-hack-backend.onrender.com` and `VITE_API_BASE_URLS=https://trinity-hack-backend.onrender.com,https://trinity-hack.onrender.com` so production builds distribute API traffic across both Render instances using health- and latency-aware round-robin with automatic failover (`502`/`503`/`504`/network errors) and startup `warmUpApiServers()` pre-warming.
 
 ### 2.2 Step-by-Step Build & Deploy Commands
 
 Run from the repository root (`trinity hack/`):
 
 ```powershell
-# 1. Ensure frontend/.env.production points to your Render backend URL
+# 1. Ensure frontend/.env.production lists both Render backend URLs
 # VITE_API_BASE_URL=https://trinity-hack-backend.onrender.com
+# VITE_API_BASE_URLS=https://trinity-hack-backend.onrender.com,https://trinity-hack.onrender.com
 
 # 2. Type-check and build the production bundle into frontend/dist
 npm --prefix frontend run build
@@ -118,14 +124,16 @@ Render's free tier spins down after 15 minutes of inactivity. Use [UptimeRobot](
 
 [`backend/src/index.ts`](./backend/src/index.ts) handles both `GET` and `HEAD` requests on `/api/health` and `/` returning HTTP `200` with `{"ok":true,"status":"UP"}`.
 
-### 3.1 Backend Monitor (Render Keep-Alive)
+### 3.1 Backend Monitors (Render Keep-Alive — Both Instances)
 
-| Field | Value |
-|---|---|
-| **Monitor Type** | `HTTP(s)` *(or `Keyword` checking for `"status":"UP"`)* |
-| **Friendly Name** | `Trinity Hack Backend` |
-| **URL (or IP)** | `https://trinity-hack-backend.onrender.com/api/health` |
-| **Monitoring Interval** | `5 minutes` (or `10 minutes`) |
+Create an UptimeRobot monitor for **both** Render instances so neither spins down:
+
+| Field | Primary Instance | Secondary Instance |
+|---|---|---|
+| **Monitor Type** | `HTTP(s)` *(or `Keyword` `"status":"UP"`)* | `HTTP(s)` *(or `Keyword` `"status":"UP"`)* |
+| **Friendly Name** | `Trinity Hack Backend (Primary)` | `Trinity Hack Backend (Secondary)` |
+| **URL (or IP)** | `https://trinity-hack-backend.onrender.com/api/health` | `https://trinity-hack.onrender.com/api/health` |
+| **Monitoring Interval** | `5 minutes` | `5 minutes` |
 
 ### 3.2 Frontend Monitor (Firebase Hosting)
 

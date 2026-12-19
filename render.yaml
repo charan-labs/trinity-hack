@@ -5,7 +5,7 @@ services:
     runtime: node
     rootDir: backend
     buildCommand: npm install && npm run build
-    startCommand: npm start
+    startCommand: node dist/index.js
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -17,11 +17,7 @@ services:
         sync: false
       - key: TURSO_TOKEN
         sync: false
-      - key: AUTH_SECRET
-        sync: false
-      - key: DASHBOARD_ENC_KEY
-        sync: false
-      - key: UTM_ENC_KEY
+      - key: SESSION_SECRET
         sync: false
       - key: PORT
         value: "10000"
@@ -32,7 +28,7 @@ services:
     runtime: node
     rootDir: backend
     buildCommand: npm install && npm run build
-    startCommand: npm start
+    startCommand: node dist/index.js
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -44,11 +40,7 @@ services:
         sync: false
       - key: TURSO_TOKEN
         sync: false
-      - key: AUTH_SECRET
-        sync: false
-      - key: DASHBOARD_ENC_KEY
-        sync: false
-      - key: UTM_ENC_KEY
+      - key: SESSION_SECRET
         sync: false
       - key: PORT
         value: "10000"

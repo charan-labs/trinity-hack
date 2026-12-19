@@ -3,7 +3,9 @@
 Official registration, problem statement, attendance, shortlisting, encrypted UTM analytics, and RBAC administration portal for **TRINITY HACK 2026** (Trinity College of Engineering & Technology, Autonomous, Peddapalli).
 
 - **Live Frontend:** https://trinity-hack.web.app
-- **Live Backend API:** https://trinity-hack-backend.onrender.com
+- **Live Backend APIs (Load-Balanced):**
+  - Primary: https://trinity-hack-backend.onrender.com
+  - Secondary: https://trinity-hack.onrender.com
 - **Production & Deployment Guide:** [`PRODUCTION.md`](./PRODUCTION.md)
 
 ---
@@ -37,15 +39,16 @@ trinity-hack/
 │   ├── src/
 │   │   ├── components/     # Lazy-loaded pages, Registration, Login, Student & Admin Dashboards
 │   │   ├── data/           # Default hackathon content & fallbacks
-│   │   ├── lib/api.ts      # Typed API client with VITE_API_BASE_URL support
+│   │   ├── lib/api.ts      # Typed API client with multi-instance load balancing & failover
 │   │   └── types/          # TypeScript interfaces
 │   ├── .env.example
+│   ├── .env.production     # Production multi-instance VITE_API_BASE_URLS configuration
 │   ├── index.html          # SEO metadata, Schema.org Event JSON-LD, preconnect hints
 │   ├── package.json
 │   └── vite.config.ts      # Manual vendor chunks (react-vendor, icons, xlsx) & dev proxy
 ├── firebase.json           # Firebase Hosting config, cache headers, SPA rewrite
 ├── .firebaserc             # Default Firebase project (trinity-hack)
-├── render.yaml             # Render Blueprint for backend web service
+├── render.yaml             # Render Blueprint for dual backend web services
 └── PRODUCTION.md           # Detailed Render & Firebase deployment guide
 ```
 
@@ -83,6 +86,8 @@ Team Leaders sign in separately via `/api/auth/team-login` to access the **Stude
 - **Legal & Policies Portal (`12` Official Pages)**: Lazy-loaded policy center (`LegalPolicyPage.tsx`) linked from the footer and registration form covering **Terms & Conditions** (`#terms`), **Privacy Policy** (`#privacy`), **Cookie Policy** (`#cookies`), **Code of Conduct** (`#code-of-conduct`), **Participation Policy** (`#participation-policy`), **Submission Guidelines** (`#submission-guidelines`), **Judging & Evaluation Policy** (`#judging-policy`), **Intellectual Property Policy** (`#ip-policy`), **Prize & Rewards Policy** (`#prize-policy`), **Cancellation Policy** (`#cancellation-policy`), **Disclaimer** (`#disclaimer`), and **Accessibility Statement** (`#accessibility`).
 - **Attendance & Team Shortlisting**: Configurable attendance window (`Open` / `Upcoming` / `Closed`), Team Present/Absent gating for individual member marking, single-sheet Excel attendance export, and round-based shortlisting for Present teams.
 - **Problem Statements (Import & Export)**: Bulk import up to **300** problem statements from `.xls` / `.xlsx` workbooks with downloadable sample template, `.xlsx` export, bulk publish, A–Z / Z–A ID sorting, and pagination (`10` / `20` / `50` / `100`).
+- **Dual-Instance Render Load Balancing & Failover**: Distributes API traffic across `https://trinity-hack-backend.onrender.com` and `https://trinity-hack.onrender.com` (`VITE_API_BASE_URLS`) using in-flight & latency-aware round-robin, startup `warmUpApiServers()` pre-warming, automatic failover on `502`/`503`/`504` or network errors, aligned Render keep-alive timeouts (`65s`), and graceful `SIGTERM`/`SIGINT` shutdown. Both instances share the same Turso database and `AUTH_SECRET` for stateless horizontal scaling.
+- **Student Submission Wizard & Tabbed Team Details**: 4-step Project Submission wizard in `StudentDashboard.tsx` (`Problem Statement`, `Proposed Solution`, `IFT 12 Questions` with official word-range limits and copy/cut/paste protection, and `Project PDF`) paired with a 4-tab Admin `TeamDetailsPage.tsx` (`Team Details`, `Problem & Solution`, `IFT 12 Questions`, `Project PDF`).
 - **Performance & SEO**: Route-level `React.lazy` code-splitting, on-demand `xlsx` loading, backend `gzip` compression, Firebase Hosting `Cache-Control` headers, `sitemap.xml`, `robots.txt`, Open Graph tags, and Schema.org `Event` structured data.
 
 ---
@@ -131,4 +136,4 @@ npm --prefix backend run build
 npm --prefix frontend run build
 ```
 
-For full production deployment instructions on **Render** and **Firebase Hosting**, see [`PRODUCTION.md`](./PRODUCTION.md).
+For multi-instance Render deployment, both `trinity-hack-backend` and `trinity-hack` in [`render.yaml`](./render.yaml) must share the exact same `TURSO_URL`, `TURSO_TOKEN`, `AUTH_SECRET`, `DASHBOARD_ENC_KEY`, and `UTM_ENC_KEY` environment variables. For full production deployment instructions on **Render** and **Firebase Hosting**, see [`PRODUCTION.md`](./PRODUCTION.md).
