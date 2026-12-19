@@ -61,11 +61,147 @@ export interface AuditLogEntry {
 }
 
 const TOKEN_STORAGE_KEY = 'trinity_hack_auth_token';
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
-export function apiUrl(path: string): string {
-  if (!API_BASE_URL) return path;
-  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+function parseApiBaseUrls(): string[] {
+  const rawList = String(import.meta.env.VITE_API_BASE_URLS || '').trim();
+  const single = String(import.meta.env.VITE_API_BASE_URL || '').trim();
+  const combined = [...(rawList ? rawList.split(',') : []), ...(single ? [single] : [])]
+    .map((url) => url.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return Array.from(new Set(combined));
+}
+
+export const API_BASE_URLS: readonly string[] = parseApiBaseUrls();
+export const API_BASE_URL = API_BASE_URLS[0] || '';
+
+interface ServerMetrics {
+  cooldownUntil: number;
+  consecutiveFailures: number;
+  ewmaLatencyMs: number | null;
+  inFlight: number;
+}
+
+const serverMetrics = new Map<string, ServerMetrics>();
+let roundRobinCursor = 0;
+
+function getMetrics(baseUrl: string): ServerMetrics {
+  let m = serverMetrics.get(baseUrl);
+  if (!m) {
+    m = { cooldownUntil: 0, consecutiveFailures: 0, ewmaLatencyMs: null, inFlight: 0 };
+    serverMetrics.set(baseUrl, m);
+  }
+  return m;
+}
+
+function getOrderedCandidateUrls(): string[] {
+  if (API_BASE_URLS.length <= 1) {
+    return API_BASE_URLS.length === 1 ? [API_BASE_URLS[0]] : [''];
+  }
+
+  const now = Date.now();
+  const count = API_BASE_URLS.length;
+  const start = roundRobinCursor % count;
+  roundRobinCursor = (roundRobinCursor + 1) % count;
+
+  const rotated: string[] = [];
+  for (let i = 0; i < count; i++) {
+    rotated.push(API_BASE_URLS[(start + i) % count]);
+  }
+
+  const healthy: string[] = [];
+  const coolingDown: string[] = [];
+  for (const url of rotated) {
+    if (getMetrics(url).cooldownUntil <= now) {
+      healthy.push(url);
+    } else {
+      coolingDown.push(url);
+    }
+  }
+
+  // Balance load across healthy instances: prefer fewer in-flight requests,
+  // while preserving round-robin fairness when in-flight counts are equal.
+  healthy.sort((a, b) => {
+    const ma = getMetrics(a);
+    const mb = getMetrics(b);
+    if (ma.inFlight !== mb.inFlight) return ma.inFlight - mb.inFlight;
+    if (ma.ewmaLatencyMs !== null && mb.ewmaLatencyMs !== null) {
+      const diff = ma.ewmaLatencyMs - mb.ewmaLatencyMs;
+      if (Math.abs(diff) > 150) return diff;
+    }
+    return 0;
+  });
+
+  coolingDown.sort((a, b) => getMetrics(a).cooldownUntil - getMetrics(b).cooldownUntil);
+  return [...healthy, ...coolingDown];
+}
+
+function recordServerSuccess(baseUrl: string, latencyMs: number): void {
+  if (!baseUrl) return;
+  const m = getMetrics(baseUrl);
+  m.cooldownUntil = 0;
+  m.consecutiveFailures = 0;
+  m.ewmaLatencyMs =
+    m.ewmaLatencyMs === null ? latencyMs : m.ewmaLatencyMs * 0.7 + latencyMs * 0.3;
+}
+
+function recordServerFailure(baseUrl: string): void {
+  if (!baseUrl) return;
+  const m = getMetrics(baseUrl);
+  m.consecutiveFailures += 1;
+  const backoffMs = Math.min(60000, 15000 * m.consecutiveFailures);
+  m.cooldownUntil = Date.now() + backoffMs;
+}
+
+export function apiUrl(path: string, baseUrl: string = API_BASE_URL): string {
+  if (!baseUrl) return path;
+  return `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+export async function warmUpApiServers(): Promise<void> {
+  if (API_BASE_URLS.length === 0) return;
+  await Promise.allSettled(
+    API_BASE_URLS.map(async (baseUrl) => {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+      const started = performance.now();
+      try {
+        const res = await fetch(`${baseUrl}/api/health`, {
+          method: 'GET',
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          recordServerSuccess(baseUrl, performance.now() - started);
+        } else {
+          recordServerFailure(baseUrl);
+        }
+      } catch {
+        recordServerFailure(baseUrl);
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+    }),
+  );
+}
+
+export function getApiLoadBalancerStatus(): Array<{
+  url: string;
+  healthy: boolean;
+  ewmaLatencyMs: number | null;
+  inFlight: number;
+  consecutiveFailures: number;
+}> {
+  const now = Date.now();
+  return API_BASE_URLS.map((url) => {
+    const m = getMetrics(url);
+    return {
+      url,
+      healthy: m.cooldownUntil <= now,
+      ewmaLatencyMs: m.ewmaLatencyMs === null ? null : Math.round(m.ewmaLatencyMs),
+      inFlight: m.inFlight,
+      consecutiveFailures: m.consecutiveFailures,
+    };
+  });
 }
 
 export function getAuthToken(): string | null {
@@ -80,6 +216,58 @@ export function clearAuthToken(): void {
   sessionStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
+async function fetchWithLoadBalancer(
+  path: string,
+  options: RequestInit = {},
+  timeoutMs = 25000,
+): Promise<Response> {
+  const candidates = getOrderedCandidateUrls();
+  let lastError: unknown = null;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const baseUrl = candidates[i];
+    const hasFallback = i < candidates.length - 1;
+    const metrics = baseUrl ? getMetrics(baseUrl) : null;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+    const started = performance.now();
+    if (metrics) metrics.inFlight += 1;
+
+    try {
+      const res = await fetch(apiUrl(path, baseUrl), {
+        ...options,
+        signal: options.signal ?? controller.signal,
+      });
+
+      // Failover on upstream gateway/cold-start errors if another instance is available
+      if (hasFallback && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        recordServerFailure(baseUrl);
+        continue;
+      }
+
+      recordServerSuccess(baseUrl, performance.now() - started);
+      return res;
+    } catch (err) {
+      lastError = err;
+      recordServerFailure(baseUrl);
+      if (hasFallback && !(options.signal?.aborted)) {
+        continue;
+      }
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('Request timed out. Please check your connection and try again.');
+      }
+      throw err;
+    } finally {
+      if (metrics) metrics.inFlight = Math.max(0, metrics.inFlight - 1);
+      window.clearTimeout(timeoutId);
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Unable to reach backend servers. Please try again.');
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getAuthToken();
   const headers = new Headers(options.headers || {});
@@ -90,31 +278,16 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 25000);
-  try {
-    const res = await fetch(apiUrl(path), {
-      ...options,
-      headers,
-      signal: options.signal ?? controller.signal,
-    });
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const err = new Error(
-        (payload as { error?: string }).error || `Request failed (${res.status})`
-      ) as Error & { status?: number };
-      err.status = res.status;
-      throw err;
-    }
-    return payload as T;
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error('Request timed out. Please check your connection and try again.');
-    }
+  const res = await fetchWithLoadBalancer(path, { ...options, headers });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(
+      (payload as { error?: string }).error || `Request failed (${res.status})`,
+    ) as Error & { status?: number };
+    err.status = res.status;
     throw err;
-  } finally {
-    window.clearTimeout(timeoutId);
   }
+  return payload as T;
 }
 
 export async function registerTeam(input: {
@@ -525,7 +698,7 @@ export async function saveProjectSubmission(input: {
 export async function fetchSubmissionPdfBlob(teamId?: string): Promise<Blob> {
   const token = getAuthToken();
   const qs = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
-  const res = await fetch(apiUrl(`/api/team/submission/pdf${qs}`), {
+  const res = await fetchWithLoadBalancer(`/api/team/submission/pdf${qs}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {

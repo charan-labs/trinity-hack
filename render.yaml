@@ -1,18 +1,54 @@
 services:
+  # Primary Render Backend Instance (https://trinity-hack-backend.onrender.com)
   - type: web
     name: trinity-hack-backend
     runtime: node
-    plan: free
     rootDir: backend
     buildCommand: npm install && npm run build
-    startCommand: node dist/index.js
+    startCommand: npm start
     healthCheckPath: /api/health
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
-      - key: TURSO_DATABASE_URL
+      - key: RENDER_INSTANCE_ID
+        value: trinity-hack-backend
+      - key: TURSO_URL
         sync: false
-      - key: TURSO_AUTH_TOKEN
+      - key: TURSO_TOKEN
         sync: false
-      - key: SESSION_SECRET
-        generateValue: true
+      - key: AUTH_SECRET
+        sync: false
+      - key: DASHBOARD_ENC_KEY
+        sync: false
+      - key: UTM_ENC_KEY
+        sync: false
+      - key: PORT
+        value: "10000"
+
+  # Secondary Render Backend Instance (https://trinity-hack.onrender.com)
+  - type: web
+    name: trinity-hack
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: RENDER_INSTANCE_ID
+        value: trinity-hack
+      - key: TURSO_URL
+        sync: false
+      - key: TURSO_TOKEN
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+      - key: DASHBOARD_ENC_KEY
+        sync: false
+      - key: UTM_ENC_KEY
+        sync: false
+      - key: PORT
+        value: "10000"

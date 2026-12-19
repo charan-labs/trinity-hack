@@ -42,6 +42,8 @@ import {
 } from './security.js';
 
 const PORT = Number(process.env.PORT || 4000);
+const INSTANCE_ID =
+  process.env.RENDER_SERVICE_NAME || process.env.RENDER_INSTANCE_ID || 'local';
 const ALLOWED_ADMIN_ROLES = new Set(['CO-ORDINATOR', 'SPOC', 'OPERATOR']);
 function isAdminOrDev(role: string): boolean {
   return role === 'DEVELOPER' || role === 'CO-ORDINATOR' || role === 'ADMIN';
@@ -245,6 +247,7 @@ function sendJson(
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Instance-Id': INSTANCE_ID,
     ...(isPublicGet
       ? { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' }
       : { 'Cache-Control': 'no-store' }),
@@ -386,9 +389,14 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
         'X-Content-Type-Options': 'nosniff',
+        'X-Instance-Id': INSTANCE_ID,
         'Cache-Control': 'no-store',
       });
-      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ ok: true, status: 'UP' }));
+      res.end(
+        req.method === 'HEAD'
+          ? undefined
+          : JSON.stringify({ ok: true, status: 'UP', instance: INSTANCE_ID }),
+      );
       return;
     }
 
@@ -3856,11 +3864,28 @@ const server = http.createServer(async (req: IncomingMessage, res: ServerRespons
   }
 });
 
+// Align keep-alive timeouts with Render's reverse proxy to avoid 502 socket races
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+
+function shutdownGracefully(signal: string): void {
+  console.log(`Received ${signal}; closing HTTP server gracefully...`);
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 10000).unref();
+}
+
+process.on('SIGTERM', () => shutdownGracefully('SIGTERM'));
+process.on('SIGINT', () => shutdownGracefully('SIGINT'));
+
 ensureSchema()
   .then(() => seedProtectedDeveloper())
   .then(() => {
     server.listen(PORT, () => {
-      console.log(`TRINITY HACK RBAC API (TypeScript) running at http://localhost:${PORT}`);
+      console.log(
+        `TRINITY HACK RBAC API (${INSTANCE_ID}) running at http://localhost:${PORT}`,
+      );
     });
   })
   .catch((err: unknown) => {
